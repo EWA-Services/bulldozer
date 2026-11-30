@@ -176,7 +176,7 @@ jobs:
           - Comment replies leave the full-review verdict and check unchanged
           - A **WAIT** decision publishes an informational review and keeps the review check non-green
 
-          _Note: Full reviews run automatically when a draft PR is marked ready for review._
+          _Note: Full reviews run automatically when a draft PR is marked ready for review, and when a person opens or reopens a PR that is not a draft. PRs that finn-devops or bots open get no automatic review on open._
           EOF
           )"
 
@@ -188,7 +188,12 @@ jobs:
       github.event_name == 'repository_dispatch' ||
       github.event_name == 'issue_comment' ||
       github.event_name == 'pull_request_review_comment' ||
-      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review')
+      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review') ||
+      (github.event_name == 'pull_request' &&
+        (github.event.action == 'opened' || github.event.action == 'reopened') &&
+        !github.event.pull_request.draft &&
+        github.event.pull_request.user.login != 'finn-devops' &&
+        github.event.pull_request.user.type != 'Bot')
     permissions:
       contents: read
       pull-requests: read
