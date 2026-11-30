@@ -69,6 +69,7 @@ approval_rules:
             - Validate PR Title and Description
             - ai-assistance-disclosure / AI Label Check
             - pre-commit-check
+            - finn-ai-coder / review
         has_workflow_result:
           conclusions: [success, skipped]
           workflows:
