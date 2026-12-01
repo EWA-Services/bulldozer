@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/go-baseapp/baseapp"
 	"github.com/pkg/errors"
 	"github.com/rcrowley/go-metrics"
@@ -114,8 +114,9 @@ func (ghc *GithubContext) MergeState(ctx context.Context) (*MergeState, error) {
 
 func (ghc *GithubContext) Comments(ctx context.Context) ([]string, error) {
 	if ghc.comments == nil {
+		allComments := []string{}
 
-		prCommentOpts := &github.PullRequestListCommentsOptions{ListOptions: github.ListOptions{PerPage: 100}}
+		prCommentOpts := &github.PullRequestListCommentsOptions{PerPage: 100}
 		for {
 			comments, res, err := ghc.client.PullRequests.ListComments(ctx, ghc.owner, ghc.repo, ghc.number, prCommentOpts)
 			if err != nil {
@@ -123,7 +124,7 @@ func (ghc *GithubContext) Comments(ctx context.Context) ([]string, error) {
 			}
 
 			for _, c := range comments {
-				ghc.comments = append(ghc.comments, c.GetBody())
+				allComments = append(allComments, c.GetBody())
 			}
 
 			if res.NextPage == 0 {
@@ -132,7 +133,7 @@ func (ghc *GithubContext) Comments(ctx context.Context) ([]string, error) {
 			prCommentOpts.Page = res.NextPage
 		}
 
-		issueCommentOpts := &github.IssueListCommentsOptions{ListOptions: github.ListOptions{PerPage: 100}}
+		issueCommentOpts := &github.IssueListCommentsOptions{PerPage: 100}
 		for {
 			comments, res, err := ghc.client.Issues.ListComments(ctx, ghc.owner, ghc.repo, ghc.number, issueCommentOpts)
 			if err != nil {
@@ -140,7 +141,7 @@ func (ghc *GithubContext) Comments(ctx context.Context) ([]string, error) {
 			}
 
 			for _, c := range comments {
-				ghc.comments = append(ghc.comments, c.GetBody())
+				allComments = append(allComments, c.GetBody())
 			}
 
 			if res.NextPage == 0 {
@@ -148,6 +149,8 @@ func (ghc *GithubContext) Comments(ctx context.Context) ([]string, error) {
 			}
 			issueCommentOpts.Page = res.NextPage
 		}
+
+		ghc.comments = allComments
 	}
 
 	return ghc.comments, nil
@@ -225,7 +228,7 @@ func (ghc *GithubContext) loadRulesForBranch(ctx context.Context) error {
 		return nil
 	}
 
-	rules, _, err := ghc.client.Repositories.GetRulesForBranch(ctx, ghc.owner, ghc.repo, ghc.pr.GetBase().GetRef(), nil)
+	rules, _, err := ghc.client.Repositories.ListRulesForBranch(ctx, ghc.owner, ghc.repo, ghc.pr.GetBase().GetRef(), nil)
 	if err != nil {
 		switch {
 		case isNotFound(err):
@@ -301,7 +304,7 @@ func isForbidden(err error) bool {
 func (ghc *GithubContext) CurrentSuccessStatuses(ctx context.Context) ([]string, error) {
 	if ghc.successStatuses == nil {
 		opts := &github.ListOptions{PerPage: 100}
-		var successStatuses []string
+		successStatuses := []string{}
 		allowedCheckConclusions := map[string]bool{
 			"success": true,
 			"neutral": true,
@@ -326,7 +329,7 @@ func (ghc *GithubContext) CurrentSuccessStatuses(ctx context.Context) ([]string,
 			opts.Page = res.NextPage
 		}
 
-		checkOpts := &github.ListCheckRunsOptions{ListOptions: github.ListOptions{PerPage: 100}}
+		checkOpts := &github.ListCheckRunsOptions{PerPage: 100}
 		for {
 			checkRuns, res, err := ghc.client.Checks.ListCheckRunsForRef(ctx, ghc.owner, ghc.repo, ghc.pr.GetHead().GetSHA(), checkOpts)
 			if err != nil {

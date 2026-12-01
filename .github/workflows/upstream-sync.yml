@@ -2,7 +2,7 @@ name: upstream-sync
 
 on:
   schedule:
-    - cron: '0 6 * * *'
+    - cron: 0 6 * * *
   workflow_dispatch: {}
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.FINN_DEVOPS_CONTENT_WRITE_PAT }}
+          token: ${{ secrets.FINN_DEVOPS_PERSONAL_ACCESS_TOKEN }}
 
       - name: Add upstream remote and fetch
         run: |
@@ -81,7 +81,7 @@ jobs:
           SHORT: ${{ steps.prepare.outputs.short }}
           BEHIND: ${{ steps.detect.outputs.behind }}
           CONFLICTS: ${{ steps.prepare.outputs.conflicts }}
-          GH_TOKEN: ${{ secrets.FINN_DEVOPS_CONTENT_WRITE_PAT }}
+          GH_TOKEN: ${{ secrets.FINN_DEVOPS_PERSONAL_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           title="chore: sync upstream bulldozer ${SHORT}"

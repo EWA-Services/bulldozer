@@ -20,13 +20,43 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/go-githubapp/githubapp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestIsPassingCheckConclusion(t *testing.T) {
+	for conclusion, expected := range map[string]bool{
+		"success":         true,
+		"neutral":         true,
+		"skipped":         true,
+		"failure":         false,
+		"cancelled":       false,
+		"timed_out":       false,
+		"action_required": false,
+		"stale":           false,
+		"startup_failure": false,
+		"":                false,
+	} {
+		assert.Equal(t, expected, isPassingCheckConclusion(conclusion), conclusion)
+	}
+}
+
+func TestCheckRunIgnoresNonPassingConclusion(t *testing.T) {
+	// A nil ClientCreator would panic if the handler tried to call GitHub.
+	h := &CheckRun{}
+	payload := []byte(`{
+		"action": "completed",
+		"check_run": {"conclusion": "failure", "head_sha": "abc", "pull_requests": [{"number": 1}]},
+		"repository": {"name": "repo", "owner": {"login": "owner"}},
+		"installation": {"id": 1}
+	}`)
+
+	require.NoError(t, h.Handle(context.Background(), "check_run", "delivery", payload))
+}
 
 func TestCheckRunWithoutPayloadPullRequestsUsesCommitAssociationBeforeBroadList(t *testing.T) {
 	const (
@@ -56,21 +86,21 @@ func TestCheckRunWithoutPayloadPullRequestsUsesCommitAssociationBeforeBroadList(
 	}))
 	defer server.Close()
 
-	client := github.NewClient(server.Client())
-	baseURL, err := url.Parse(server.URL + "/")
+	baseURL := server.URL + "/"
+	client, err := github.NewClient(github.WithURLs(&baseURL, nil))
 	require.NoError(t, err)
-	client.BaseURL = baseURL
 
 	payload, err := json.Marshal(&github.CheckRunEvent{
-		Action: github.String("completed"),
+		Action: new("completed"),
 		CheckRun: &github.CheckRun{
-			HeadSHA: github.String(sha),
+			Conclusion: new("success"),
+			HeadSHA:    new(sha),
 		},
-		Installation: &github.Installation{ID: github.Int64(123)},
+		Installation: &github.Installation{ID: new(int64(123))},
 		Repo: &github.Repository{
-			Name: github.String(repo),
+			Name: new(repo),
 			Owner: &github.User{
-				Login: github.String(owner),
+				Login: new(owner),
 			},
 		},
 	})

@@ -18,7 +18,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/bulldozer/pull"
 	"github.com/palantir/go-githubapp/githubapp"
 	"github.com/pkg/errors"
@@ -46,9 +46,9 @@ func (h *Push) Handle(ctx context.Context, eventType, deliveryID string, payload
 
 	// todo: fixup PushEventRepository != Repository
 	ghRepo := &github.Repository{
-		Name: github.String(repoName),
+		Name: new(repoName),
 		Owner: &github.User{
-			Login: github.String(owner),
+			Login: new(owner),
 		},
 	}
 

@@ -19,10 +19,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/go-baseapp/baseapp"
 	"github.com/rcrowley/go-metrics"
 	"github.com/stretchr/testify/assert"
@@ -137,22 +136,21 @@ func TestGithubContextRequiredStatusesRecordsNoChecksWhenBothSourcesEmpty(t *tes
 func newTestGithubContext(t *testing.T, server *httptest.Server) (*GithubContext, context.Context, metrics.Registry) {
 	t.Helper()
 
-	client := github.NewClient(server.Client())
-	baseURL, err := url.Parse(server.URL + "/")
+	baseURL := server.URL + "/"
+	client, err := github.NewClient(github.WithURLs(&baseURL, nil))
 	require.NoError(t, err)
-	client.BaseURL = baseURL
 
 	pr := &github.PullRequest{
-		Number: github.Int(1),
+		Number: new(1),
 		Base: &github.PullRequestBranch{
-			Ref: github.String("main"),
+			Ref: new("main"),
 			Repo: &github.Repository{
-				Name:  github.String("repo"),
-				Owner: &github.User{Login: github.String("owner")},
+				Name:  new("repo"),
+				Owner: &github.User{Login: new("owner")},
 			},
 		},
 		Head: &github.PullRequestBranch{
-			SHA: github.String("head-sha"),
+			SHA: new("head-sha"),
 		},
 	}
 

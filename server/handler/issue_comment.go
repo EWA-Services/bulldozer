@@ -18,7 +18,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/bulldozer/pull"
 	"github.com/palantir/go-githubapp/githubapp"
 	"github.com/pkg/errors"
@@ -46,6 +46,11 @@ func (h *IssueComment) Handle(ctx context.Context, eventType, deliveryID string,
 	ctx, logger := githubapp.PreparePRContext(ctx, installationID, repo, number)
 
 	logger.Debug().Msgf("Received issue_comment %s event", event.GetAction())
+
+	if !event.GetIssue().IsPullRequest() {
+		logger.Debug().Msg("Doing nothing since issue comment is not on a pull request")
+		return nil
+	}
 
 	client, err := h.ClientCreator.NewInstallationClient(installationID)
 	if err != nil {
