@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.4-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.3-finn.1...v1.20.4-finn.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* Merge after the last review conversation is resolved [ENG-3579] ([#81](https://github.com/EWA-Services/bulldozer/issues/81)) ([ea9a8e0](https://github.com/EWA-Services/bulldozer/commit/ea9a8e0f106e318d008a9275fa72ef9d8ad2b1ed))
+
 ## [1.20.3-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.2-finn.1...v1.20.3-finn.1) (2026-11-07)
 
 
