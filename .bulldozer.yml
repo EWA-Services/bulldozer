@@ -5,6 +5,7 @@ version: 1
 
 merge:
   trigger:
+    branches: [main]
     labels: [automerge]
 
   method: squash
@@ -16,15 +17,21 @@ merge:
 
   delete_after_merge: true
 
-  # Our EWA-Services/bulldozer fork reads GitHub Rulesets natively, so the
-  # blind-merge fallback for ruleset-protected repos is no longer needed.
-  # Upstream issue: https://github.com/palantir/bulldozer/issues/617
   allow_merge_with_no_checks: false
 
   ignore:
     labels:
+      - no-automerge
       - dependencies
-# Auto Rebase is off org-wide; bulldozer merges main into behind automerge PRs (GitHub signs these merge commits).
+      - "autorelease: pending"
+      - ai-review-breaker
+
 update:
-  trigger:
-    labels: [automerge]
+  ignore:
+    labels:
+      - no-automerge
+      - dependencies
+      - "autorelease: pending"
+      - ai-review-breaker
+  ignore_drafts: true
+  required_statuses: ["policy-bot: main"]
