@@ -17,20 +17,14 @@ package bulldozer
 import (
 	"context"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/bulldozer/pull"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog"
 )
 
-func UpdatePR(ctx context.Context, pullCtx pull.Context, client *github.Client, updateConfig UpdateConfig, baseRef string) bool {
+func UpdatePR(ctx context.Context, pullCtx pull.Context, client *github.Client, pr *github.PullRequest, updateConfig UpdateConfig, baseRef string) bool {
 	logger := zerolog.Ctx(ctx)
-
-	pr, _, err := client.PullRequests.Get(ctx, pullCtx.Owner(), pullCtx.Repo(), pullCtx.Number())
-	if err != nil {
-		logger.Error().Err(errors.WithStack(err)).Msgf("Failed to retrieve pull request %q", pullCtx.Locator())
-		return false
-	}
 
 	if pr.GetState() == "closed" {
 		logger.Debug().Msg("Pull request already closed")
@@ -53,9 +47,9 @@ func UpdatePR(ctx context.Context, pullCtx pull.Context, client *github.Client, 
 	}
 
 	logger.Debug().Msg("Pull request is not up to date, attempting an update")
-	mergeCommit, _, err := client.Repositories.Merge(ctx, pullCtx.Owner(), pullCtx.Repo(), &github.RepositoryMergeRequest{
-		Base: github.String(pr.Head.GetRef()),
-		Head: github.String(baseRef),
+	mergeCommit, _, err := client.Repositories.Merge(ctx, pullCtx.Owner(), pullCtx.Repo(), github.RepositoryMergeRequest{
+		Base: pr.Head.GetRef(),
+		Head: baseRef,
 	})
 	if err != nil {
 		logger.Error().Err(errors.WithStack(err)).Msg("Update merge failed unexpectedly")

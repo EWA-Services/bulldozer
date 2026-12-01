@@ -17,7 +17,7 @@ package handler
 import (
 	"context"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/palantir/bulldozer/bulldozer"
 	"github.com/palantir/bulldozer/pull"
 	"github.com/palantir/go-githubapp/githubapp"
@@ -104,7 +104,7 @@ func (b *Base) UpdatePullRequest(ctx context.Context, pullCtx pull.Context, clie
 	didUpdatePR := false
 
 	if shouldUpdate {
-		didUpdatePR = bulldozer.UpdatePR(ctx, pullCtx, client, config.Update, baseRef)
+		didUpdatePR = bulldozer.UpdatePR(ctx, pullCtx, client, pr, config.Update, baseRef)
 	}
 
 	return didUpdatePR, nil
