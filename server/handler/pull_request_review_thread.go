@@ -56,7 +56,7 @@ func (h *PullRequestReviewThread) Handle(ctx context.Context, eventType, deliver
 		return errors.Wrap(err, "failed to instantiate github client")
 	}
 
-	pr, _, err := client.PullRequests.Get(ctx, repo.GetOwner().GetLogin(), repo.GetName(), number)
+	pr, _, err := client.PullRequests.Get(ctx, owner, repoName, number)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get pull request %s/%s#%d", owner, repoName, number)
 	}
@@ -73,5 +73,4 @@ func (h *PullRequestReviewThread) Handle(ctx context.Context, eventType, deliver
 	return nil
 }
 
-// type assertion
 var _ githubapp.EventHandler = &PullRequestReviewThread{}

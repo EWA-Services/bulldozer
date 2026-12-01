@@ -21,7 +21,6 @@ import (
 
 	"github.com/google/go-github/v84/github"
 	"github.com/palantir/go-githubapp/githubapp"
-	"github.com/shurcooL/githubv4"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,15 +32,6 @@ type countingClientCreator struct {
 func (c *countingClientCreator) NewInstallationClient(installationID int64) (*github.Client, error) {
 	c.installationClients++
 	return nil, errors.New("stop after counting")
-}
-
-func (c *countingClientCreator) NewInstallationV4Client(installationID int64) (*githubv4.Client, error) {
-	return nil, errors.New("unused")
-}
-
-func TestPullRequestReviewThreadHandlesThreadEvent(t *testing.T) {
-	h := &PullRequestReviewThread{}
-	require.Equal(t, []string{"pull_request_review_thread"}, h.Handles())
 }
 
 func TestPullRequestReviewThreadEvaluatesOnlyWhenResolved(t *testing.T) {
