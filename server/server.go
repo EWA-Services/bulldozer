@@ -108,6 +108,7 @@ func New(c *Config) (*Server, error) {
 			&handler.IssueComment{Base: baseHandler},
 			&handler.PullRequest{Base: baseHandler},
 			&handler.PullRequestReview{Base: baseHandler},
+			&handler.PullRequestReviewThread{Base: baseHandler},
 			&handler.Push{Base: baseHandler},
 			&handler.Status{Base: baseHandler},
 		},
