@@ -23,15 +23,11 @@ merge:
     labels:
       - no-automerge
       - dependencies
-      - "autorelease: pending"
-      - ai-review-breaker
 
 update:
   ignore:
     labels:
       - no-automerge
       - dependencies
-      - "autorelease: pending"
-      - ai-review-breaker
   ignore_drafts: true
   required_statuses: ["policy-bot: main"]
