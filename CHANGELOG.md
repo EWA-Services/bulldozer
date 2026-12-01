@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.5-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.4-finn.1...v1.20.5-finn.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* Take 141 upstream commits to use fewer GitHub API calls [ENG-3585] ([#84](https://github.com/EWA-Services/bulldozer/issues/84)) ([7925054](https://github.com/EWA-Services/bulldozer/commit/792505470cb8bade22ac75d6f4c06c0ac3fd8121))
+
 ## [1.20.4-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.3-finn.1...v1.20.4-finn.1) (2026-12-01)
 
 
