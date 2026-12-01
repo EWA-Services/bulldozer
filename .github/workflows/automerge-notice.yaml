@@ -1,0 +1,54 @@
+# This file is synchronized from EWA-Services/EWA-Actions
+# Do not modify this file directly, all changes will be lost/overwritten
+#
+# yamllint disable rule:line-length
+---
+name: Automerge notice
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - edited
+
+permissions: {}
+
+jobs:
+  notice:
+    name: Post automerge notice
+    runs-on: ${{ github.event.repository.private && 'finn-runners' || 'ubuntu-latest' }}
+    if: >-
+      github.event.pull_request.base.ref == 'main' &&
+      (github.event.action != 'edited' || github.event.changes.base != null) &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !contains(github.event.pull_request.labels.*.name, 'dependencies') &&
+      !contains(github.event.pull_request.labels.*.name, 'autorelease: pending') &&
+      !contains(github.event.pull_request.labels.*.name, 'ai-review-breaker')
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Post the notice once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          existing_count="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.body | contains("<!-- automerge-notice -->")) | .id' | wc -l)"
+          if [ "${existing_count}" -gt 0 ]; then
+            echo "Automerge notice already posted on #${PR_NUMBER}."
+            exit 0
+          fi
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$(cat <<'NOTICE'
+          <!-- automerge-notice -->
+          🚀 **This PR merges automatically**
+
+          Bulldozer squash-merges this PR into `main` when a reviewer approves it and all required checks are green. Nobody clicks **Merge**. If this repository deploys on merge, the merge also deploys.
+
+          - 🛑 **To stop it:** add the `no-automerge` label, or keep the PR in draft.
+          - ▶️ **To allow it again:** remove the label, or mark the PR ready for review. If the PR is already approved and green, it merges at once.
+          - 👀 **Reviewers:** your approval merges this PR. Approve only when it is ready to ship.
+          NOTICE
+          )"
