@@ -422,13 +422,29 @@ func (ghc *GithubContext) ChangedFiles(ctx context.Context) ([]string, error) {
 		opts.Page = res.NextPage
 	}
 
-	if expected := ghc.pr.GetChangedFiles(); expected > filesRead {
+	expected, err := ghc.changedFileCount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if expected > filesRead {
 		return nil, errors.Errorf("read %d of %d changed files on %s", filesRead, expected, ghc.Locator())
 	}
 
 	ghc.changedFiles = changedFiles
 
 	return ghc.changedFiles, nil
+}
+
+func (ghc *GithubContext) changedFileCount(ctx context.Context) (int, error) {
+	if ghc.pr.ChangedFiles != nil {
+		return ghc.pr.GetChangedFiles(), nil
+	}
+
+	pr, _, err := ghc.client.PullRequests.Get(ctx, ghc.owner, ghc.repo, ghc.number)
+	if err != nil {
+		return 0, errors.Wrapf(err, "cannot get the changed file count on %s", ghc.Locator())
+	}
+	return pr.GetChangedFiles(), nil
 }
 
 func (ghc *GithubContext) BaseBranchFile(ctx context.Context, path string) ([]byte, bool, error) {

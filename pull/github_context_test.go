@@ -221,6 +221,7 @@ func TestGithubContextChangedFilesReadsAllPagesAndPreviousNames(t *testing.T) {
 	defer server.Close()
 
 	ghc, ctx, _ := newTestGithubContext(t, server)
+	ghc.pr.ChangedFiles = github.Ptr(2)
 
 	files, err := ghc.ChangedFiles(ctx)
 
@@ -247,6 +248,30 @@ func TestGithubContextChangedFilesFailsWhenListIsIncomplete(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "read 2 of 3 changed files")
+	assert.Nil(t, files)
+	assert.Nil(t, ghc.changedFiles)
+}
+
+func TestGithubContextChangedFilesGetsCountWhenPullRequestHasNone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/pulls/1/files":
+			mustWriteString(t, w, `[{"filename":"terraform/main.tf","status":"modified"}]`)
+		case "/repos/owner/repo/pulls/1":
+			mustWriteString(t, w, `{"number":1,"changed_files":3}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	files, err := ghc.ChangedFiles(ctx)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read 1 of 3 changed files")
 	assert.Nil(t, files)
 	assert.Nil(t, ghc.changedFiles)
 }
