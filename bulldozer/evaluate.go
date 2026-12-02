@@ -176,7 +176,11 @@ type diggerProject struct {
 	Terragrunt      bool     `yaml:"terragrunt"`
 }
 
-func findUnappliedDiggerProjects(ctx context.Context, pullCtx pull.Context) ([]string, error) {
+func findUnappliedDiggerProjects(ctx context.Context, pullCtx pull.Context, mergeConfig MergeConfig) ([]string, error) {
+	if !mergeConfig.RequireDiggerProjectApplies {
+		return nil, nil
+	}
+
 	checkRuns, err := pullCtx.LatestCheckRuns(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to determine Digger project check runs for merge")
@@ -192,17 +196,18 @@ func findUnappliedDiggerProjects(ctx context.Context, pullCtx pull.Context) ([]s
 		return nil, err
 	}
 
-	var affectedProjects []string
-	if found {
-		changedFiles, err := pullCtx.ChangedFiles(ctx)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to determine changed files for Digger projects")
-		}
+	if !found {
+		return unappliedDiggerProjects(checkRuns, diggerApp, nil), nil
+	}
 
-		affectedProjects, err = affectedDiggerProjects(projects, changedFiles)
-		if err != nil {
-			return nil, err
-		}
+	changedFiles, err := pullCtx.ChangedFiles(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to determine changed files for Digger projects")
+	}
+
+	affectedProjects, err := affectedDiggerProjects(projects, changedFiles)
+	if err != nil {
+		return nil, err
 	}
 
 	return unappliedDiggerProjects(checkRuns, diggerApp, affectedProjects), nil
@@ -382,15 +387,13 @@ func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeC
 		return false, nil
 	}
 
-	if mergeConfig.RequireDiggerProjectApplies {
-		unappliedProjects, err := findUnappliedDiggerProjects(ctx, pullCtx)
-		if err != nil {
-			return false, err
-		}
-		if len(unappliedProjects) > 0 {
-			logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
-			return false, nil
-		}
+	unappliedProjects, err := findUnappliedDiggerProjects(ctx, pullCtx, mergeConfig)
+	if err != nil {
+		return false, err
+	}
+	if len(unappliedProjects) > 0 {
+		logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
+		return false, nil
 	}
 
 	// Ignore required reviews and try a merge (which may fail with a 4XX).
