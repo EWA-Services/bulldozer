@@ -162,6 +162,45 @@ func TestGithubContextLatestCheckRunsRequestsLatestFilter(t *testing.T) {
 	}, runs)
 }
 
+func TestGithubContextLatestCheckRunsReadsAllPagesOnce(t *testing.T) {
+	requests := 0
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/commits/head-sha/check-runs":
+			requests++
+			assert.Equal(t, "latest", r.URL.Query().Get("filter"))
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Query().Get("page") == "2" {
+				mustWriteString(t, w, `{"total_count":2,"check_runs":[`+
+					`{"name":"production/apply","conclusion":"success","app":{"slug":"digger"},"output":{"title":"Apply succeeded"}}]}`)
+				return
+			}
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/commits/head-sha/check-runs?filter=latest&per_page=100&page=2>; rel="next"`, server.URL))
+			mustWriteString(t, w, `{"total_count":2,"check_runs":[`+
+				`{"name":"production/plan","conclusion":"success","app":{"slug":"digger"},"output":{"title":"1 to create 3 to update 0 to delete"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	runs, err := ghc.LatestCheckRuns(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, requests)
+	assert.Equal(t, []CheckRun{
+		{Name: "production/plan", AppSlug: "digger", Conclusion: "success", OutputTitle: "1 to create 3 to update 0 to delete"},
+		{Name: "production/apply", AppSlug: "digger", Conclusion: "success", OutputTitle: "Apply succeeded"},
+	}, runs)
+
+	cachedRuns, err := ghc.LatestCheckRuns(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, requests)
+	assert.Equal(t, runs, cachedRuns)
+}
+
 func newTestGithubContext(t *testing.T, server *httptest.Server) (*GithubContext, context.Context, metrics.Registry) {
 	t.Helper()
 
