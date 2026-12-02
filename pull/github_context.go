@@ -394,37 +394,39 @@ func (ghc *GithubContext) LatestCheckRuns(ctx context.Context) ([]CheckRun, erro
 }
 
 func (ghc *GithubContext) ChangedFiles(ctx context.Context) ([]string, error) {
-	if ghc.changedFiles == nil {
-		changedFiles := []string{}
-		filesRead := 0
-
-		opts := &github.ListOptions{PerPage: 100}
-		for {
-			files, res, err := ghc.client.PullRequests.ListFiles(ctx, ghc.owner, ghc.repo, ghc.number, opts)
-			if err != nil {
-				return nil, errors.Wrapf(err, "cannot list changed files on %s", ghc.Locator())
-			}
-
-			for _, file := range files {
-				filesRead++
-				changedFiles = append(changedFiles, file.GetFilename())
-				if file.GetPreviousFilename() != "" {
-					changedFiles = append(changedFiles, file.GetPreviousFilename())
-				}
-			}
-
-			if res.NextPage == 0 {
-				break
-			}
-			opts.Page = res.NextPage
-		}
-
-		if expected := ghc.pr.GetChangedFiles(); expected > filesRead {
-			return nil, errors.Errorf("read %d of %d changed files on %s", filesRead, expected, ghc.Locator())
-		}
-
-		ghc.changedFiles = changedFiles
+	if ghc.changedFiles != nil {
+		return ghc.changedFiles, nil
 	}
+
+	changedFiles := []string{}
+	filesRead := 0
+
+	opts := &github.ListOptions{PerPage: 100}
+	for {
+		files, res, err := ghc.client.PullRequests.ListFiles(ctx, ghc.owner, ghc.repo, ghc.number, opts)
+		if err != nil {
+			return nil, errors.Wrapf(err, "cannot list changed files on %s", ghc.Locator())
+		}
+
+		for _, file := range files {
+			filesRead++
+			changedFiles = append(changedFiles, file.GetFilename())
+			if file.GetPreviousFilename() != "" {
+				changedFiles = append(changedFiles, file.GetPreviousFilename())
+			}
+		}
+
+		if res.NextPage == 0 {
+			break
+		}
+		opts.Page = res.NextPage
+	}
+
+	if expected := ghc.pr.GetChangedFiles(); expected > filesRead {
+		return nil, errors.Errorf("read %d of %d changed files on %s", filesRead, expected, ghc.Locator())
+	}
+
+	ghc.changedFiles = changedFiles
 
 	return ghc.changedFiles, nil
 }
