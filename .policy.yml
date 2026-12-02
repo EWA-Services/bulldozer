@@ -51,6 +51,10 @@ approval_rules:
             ^[Bb]ump \S+ from v?\d+(\.\d+)*([+-]\S+)? to v?\d+(\.\d+)*([+-]\S+)?( in /.*)?$
           - >-
             ^[Bb]ump the \S+ group( across [0-9]+ director(y|ies)| in /\S+)? with [0-9]+ updates?$
+      has_status:
+        conclusions: [success]
+        statuses:
+          - finn-ai-coder / review
     options:
       allow_author: false
       invalidate_on_push: false
