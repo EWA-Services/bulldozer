@@ -16,12 +16,14 @@ package bulldozer
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"strings"
 
 	"github.com/palantir/bulldozer/pull"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog"
+	"gopkg.in/yaml.v2"
 )
 
 var dependencyPullRequestTitlePattern = regexp.MustCompile(`^[a-z]+\(deps(-dev)?\)!?:|^[Bb]ump \S+ from v?\d+(\.\d+)*([+-]\S+)? to v?\d+(\.\d+)*([+-]\S+)?( in /.*)?$|^[Bb]ump the \S+ group( across [0-9]+ director(y|ies)| in /\S+)? with [0-9]+ updates?$`)
@@ -100,48 +102,225 @@ func statusSetDifference(required, actual []string) []string {
 
 const (
 	diggerPlanCheck       = "digger/plan"
+	diggerApplyCheck      = "digger/apply"
 	diggerPlanSuffix      = "/plan"
 	diggerApplySuffix     = "/apply"
 	diggerZeroChangeTitle = "0 to create 0 to update 0 to delete"
 )
 
-func unappliedDiggerProjects(runs []pull.CheckRun) []string {
-	diggerApp := ""
-	foundDiggerPlan := false
-	for _, run := range runs {
-		if run.Name == diggerPlanCheck {
-			diggerApp = run.AppSlug
-			foundDiggerPlan = true
-			break
+func findDiggerApp(runs []pull.CheckRun) (string, bool) {
+	for _, name := range []string{diggerPlanCheck, diggerApplyCheck} {
+		for _, run := range runs {
+			if run.Name == name {
+				return run.AppSlug, true
+			}
 		}
 	}
-	if !foundDiggerPlan {
-		return nil
+	return "", false
+}
+
+func unappliedDiggerProjects(runs []pull.CheckRun, diggerApp string, affectedProjects []string) []string {
+	var projects []string
+	seenProjects := make(map[string]bool)
+	addProject := func(project string) {
+		if !seenProjects[project] {
+			seenProjects[project] = true
+			projects = append(projects, project)
+		}
 	}
 
 	successfulApplies := make(map[string]bool)
+	zeroChangePlans := make(map[string]bool)
 	for _, run := range runs {
-		if run.AppSlug == diggerApp && run.Conclusion == "success" && strings.HasSuffix(run.Name, diggerApplySuffix) {
-			successfulApplies[run.Name] = true
+		if run.AppSlug != diggerApp || run.Name == diggerPlanCheck || run.Name == diggerApplyCheck {
+			continue
 		}
+
+		switch {
+		case strings.HasSuffix(run.Name, diggerApplySuffix):
+			if run.Conclusion == "success" {
+				successfulApplies[strings.TrimSuffix(run.Name, diggerApplySuffix)] = true
+			}
+		case strings.HasSuffix(run.Name, diggerPlanSuffix):
+			project := strings.TrimSuffix(run.Name, diggerPlanSuffix)
+			addProject(project)
+			if run.Conclusion == "success" && run.OutputTitle == diggerZeroChangeTitle {
+				zeroChangePlans[project] = true
+			}
+		}
+	}
+	for _, project := range affectedProjects {
+		addProject(project)
 	}
 
 	var unapplied []string
-	for _, run := range runs {
-		if run.AppSlug != diggerApp || run.Name == diggerPlanCheck || !strings.HasSuffix(run.Name, diggerPlanSuffix) {
+	for _, project := range projects {
+		if !successfulApplies[project] && !zeroChangePlans[project] {
+			unapplied = append(unapplied, project)
+		}
+	}
+	return unapplied
+}
+
+var diggerConfigFiles = []string{"digger.yml", "digger.yaml"}
+
+type diggerConfig struct {
+	Projects []diggerProject `yaml:"projects"`
+}
+
+type diggerProject struct {
+	Name            string   `yaml:"name"`
+	Dir             string   `yaml:"dir"`
+	IncludePatterns []string `yaml:"include_patterns"`
+	ExcludePatterns []string `yaml:"exclude_patterns"`
+	Terragrunt      bool     `yaml:"terragrunt"`
+}
+
+func findUnappliedDiggerProjects(ctx context.Context, pullCtx pull.Context) ([]string, error) {
+	checkRuns, err := pullCtx.LatestCheckRuns(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to determine Digger project check runs for merge")
+	}
+
+	diggerApp, found := findDiggerApp(checkRuns)
+	if !found {
+		return nil, nil
+	}
+
+	projects, found, err := readDiggerProjects(ctx, pullCtx)
+	if err != nil {
+		return nil, err
+	}
+
+	var affectedProjects []string
+	if found {
+		changedFiles, err := pullCtx.ChangedFiles(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to determine changed files for Digger projects")
+		}
+
+		affectedProjects, err = affectedDiggerProjects(projects, changedFiles)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return unappliedDiggerProjects(checkRuns, diggerApp, affectedProjects), nil
+}
+
+func readDiggerProjects(ctx context.Context, pullCtx pull.Context) ([]diggerProject, bool, error) {
+	for _, file := range diggerConfigFiles {
+		content, found, err := pullCtx.BaseBranchFile(ctx, file)
+		if err != nil {
+			return nil, false, errors.Wrapf(err, "failed to read %s from the base branch", file)
+		}
+		if !found {
 			continue
 		}
 
-		project := strings.TrimSuffix(run.Name, diggerPlanSuffix)
-		if successfulApplies[project+diggerApplySuffix] {
-			continue
+		var config diggerConfig
+		if err := yaml.Unmarshal(content, &config); err != nil {
+			return nil, false, errors.Wrapf(err, "failed to parse %s from the base branch", file)
 		}
-		if run.Conclusion == "success" && run.OutputTitle == diggerZeroChangeTitle {
-			continue
-		}
-		unapplied = append(unapplied, project)
+		return config.Projects, true, nil
 	}
-	return unapplied
+	return nil, false, nil
+}
+
+func affectedDiggerProjects(projects []diggerProject, changedFiles []string) ([]string, error) {
+	var affected []string
+	for _, project := range projects {
+		includePatterns := diggerProjectPatterns(project.Dir, project.IncludePatterns)
+		excludePatterns := diggerProjectPatterns(project.Dir, project.ExcludePatterns)
+		if project.Terragrunt {
+			includePatterns = append(includePatterns, path.Join(project.Dir, "*"))
+		} else {
+			includePatterns = append(includePatterns, path.Join(project.Dir, "**", "*"))
+		}
+
+		for _, file := range changedFiles {
+			matched, err := matchDiggerPatterns(file, includePatterns, excludePatterns)
+			if err != nil {
+				return nil, errors.Wrapf(err, "failed to match changed files for Digger project %s", project.Name)
+			}
+			if matched {
+				affected = append(affected, project.Name)
+				break
+			}
+		}
+	}
+	return affected, nil
+}
+
+func diggerProjectPatterns(dir string, patterns []string) []string {
+	var result []string
+	for _, pattern := range patterns {
+		if strings.HasPrefix(pattern, ".") {
+			pattern = path.Join(dir, pattern)
+		}
+		result = append(result, pattern)
+	}
+	return result
+}
+
+func matchDiggerPatterns(file string, includePatterns, excludePatterns []string) (bool, error) {
+	file = path.Join("/", file)
+
+	included := false
+	for _, pattern := range includePatterns {
+		matched, err := matchDiggerPattern(pattern, file)
+		if err != nil {
+			return false, errors.Wrapf(err, "invalid include pattern %q", pattern)
+		}
+		if matched {
+			included = true
+			break
+		}
+	}
+	if !included {
+		return false, nil
+	}
+
+	for _, pattern := range excludePatterns {
+		matched, err := matchDiggerPattern(pattern, file)
+		if err != nil {
+			return false, errors.Wrapf(err, "invalid exclude pattern %q", pattern)
+		}
+		if matched {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func matchDiggerPattern(pattern, file string) (bool, error) {
+	if strings.ContainsAny(pattern, "{}") {
+		return false, errors.Errorf("unsupported pattern %q", pattern)
+	}
+	return matchPathSegments(strings.Split(path.Join("/", pattern), "/"), strings.Split(path.Join("/", file), "/"))
+}
+
+func matchPathSegments(patterns, names []string) (bool, error) {
+	if len(patterns) == 0 {
+		return len(names) == 0, nil
+	}
+	if patterns[0] == "**" {
+		for i := 0; i <= len(names); i++ {
+			matched, err := matchPathSegments(patterns[1:], names[i:])
+			if err != nil || matched {
+				return matched, err
+			}
+		}
+		return false, nil
+	}
+	if len(names) == 0 {
+		return false, nil
+	}
+	matched, err := path.Match(patterns[0], names[0])
+	if err != nil || !matched {
+		return false, err
+	}
+	return matchPathSegments(patterns[1:], names[1:])
 }
 
 // ShouldMergePR TODO: may want to return a richer type than bool
@@ -204,12 +383,10 @@ func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeC
 	}
 
 	if mergeConfig.RequireDiggerProjectApplies {
-		checkRuns, err := pullCtx.LatestCheckRuns(ctx)
+		unappliedProjects, err := findUnappliedDiggerProjects(ctx, pullCtx)
 		if err != nil {
-			return false, errors.Wrap(err, "failed to determine Digger project check runs for merge")
+			return false, err
 		}
-
-		unappliedProjects := unappliedDiggerProjects(checkRuns)
 		if len(unappliedProjects) > 0 {
 			logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
 			return false, nil

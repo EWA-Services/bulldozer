@@ -162,6 +162,76 @@ func TestGithubContextLatestCheckRunsRequestsLatestFilter(t *testing.T) {
 	}, runs)
 }
 
+func TestGithubContextChangedFilesReadsAllPagesAndPreviousNames(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/pulls/1/files":
+			assert.Equal(t, "100", r.URL.Query().Get("per_page"))
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Query().Get("page") == "2" {
+				mustWriteString(t, w, `[{"filename":"docs/old.tf","previous_filename":"terraform/old.tf","status":"renamed"}]`)
+				return
+			}
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/pulls/1/files?per_page=100&page=2>; rel="next"`, server.URL))
+			mustWriteString(t, w, `[{"filename":"terraform/main.tf","status":"modified"}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	files, err := ghc.ChangedFiles(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"terraform/main.tf", "docs/old.tf", "terraform/old.tf"}, files)
+}
+
+func TestGithubContextBaseBranchFileReadsBaseRef(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/contents/digger.yml":
+			assert.Equal(t, "main", r.URL.Query().Get("ref"))
+			w.Header().Set("Content-Type", "application/json")
+			mustWriteString(t, w, `{"type":"file","encoding":"base64","content":"cHJvamVjdHM6IFtdCg=="}`)
+		case "/repos/owner/repo/contents/digger.yaml":
+			assert.Equal(t, "main", r.URL.Query().Get("ref"))
+			http.NotFound(w, r)
+		default:
+			t.Fatalf("unexpected request to %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	content, found, err := ghc.BaseBranchFile(ctx, "digger.yml")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "projects: []\n", string(content))
+
+	content, found, err = ghc.BaseBranchFile(ctx, "digger.yaml")
+	require.NoError(t, err)
+	assert.False(t, found)
+	assert.Nil(t, content)
+}
+
+func TestGithubContextBaseBranchFileReturnsOtherErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	_, found, err := ghc.BaseBranchFile(ctx, "digger.yml")
+
+	require.Error(t, err)
+	assert.False(t, found)
+}
+
 func newTestGithubContext(t *testing.T, server *httptest.Server) (*GithubContext, context.Context, metrics.Registry) {
 	t.Helper()
 

@@ -561,6 +561,260 @@ func TestShouldMerge(t *testing.T) {
 		require.NotNil(t, err)
 		assert.False(t, actualShouldMerge)
 	})
+
+	diggerYML := `
+auto_merge: false
+projects:
+  - name: staging
+    dir: terraform
+    workflow: staging
+  - name: production
+    dir: terraform
+    workflow: production
+workflows:
+  staging:
+    plan:
+      steps: [init, plan]
+`
+	affectedPullContext := func(changedFiles []string, runs ...pull.CheckRun) *pulltest.MockPullContext {
+		pc := diggerPullContext(runs...)
+		pc.ChangedFilesValue = changedFiles
+		pc.BaseBranchFilesValue = map[string]string{"digger.yml": diggerYML}
+		return pc
+	}
+	stagingOnlyRuns := func(extra ...pull.CheckRun) []pull.CheckRun {
+		return append([]pull.CheckRun{
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+		}, extra...)
+	}
+	terraformChange := []string{"terraform/main.tf"}
+
+	t.Run("affectedProjectNeverPlannedShouldntMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("affectedProjectFromDiggerYamlNeverPlannedShouldntMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.BaseBranchFilesValue = map[string]string{"digger.yaml": diggerYML}
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("affectedProjectZeroChangePlanShouldMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns(
+			diggerRun("production/plan", "success", zeroChangeTitle),
+		)...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("affectedProjectApplyWithoutPlanShouldMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns(
+			diggerRun("production/apply", "success", ""),
+		)...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("affectedProjectApplyFromOtherAppShouldntMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns(
+			pull.CheckRun{Name: "production/apply", AppSlug: "other-app", Conclusion: "success"},
+		)...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("affectedProjectsWithOnlyDiggerApplyShouldntMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange,
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("unaffectedProjectShouldMerge", func(t *testing.T) {
+		pc := affectedPullContext([]string{"README.md"}, stagingOnlyRuns()...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("noDiggerConfigFileShouldMergePlannedProjects", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.BaseBranchFilesValue = nil
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("invalidDiggerConfigFailsClosed", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.BaseBranchFilesValue = map[string]string{"digger.yml": "projects: ["}
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.NotNil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("changedFilesErrFailsClosed", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.ChangedFilesErrValue = errors.New("failure")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.NotNil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("noDiggerChecksSkipsDiggerConfigShouldMerge", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange,
+			pull.CheckRun{Name: "build", AppSlug: "github-actions", Conclusion: "success"},
+		)
+		pc.ChangedFilesErrValue = errors.New("changed files must not be read without Digger checks")
+		pc.BaseBranchFileErrValue = errors.New("digger.yml must not be read without Digger checks")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("settingOffSkipsDiggerReadsShouldMerge", func(t *testing.T) {
+		settingOff := diggerConfig
+		settingOff.RequireDiggerProjectApplies = false
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.CheckRunsErrValue = errors.New("check runs must not be read when the setting is off")
+		pc.ChangedFilesErrValue = errors.New("changed files must not be read when the setting is off")
+		pc.BaseBranchFileErrValue = errors.New("digger.yml must not be read when the setting is off")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, settingOff)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+}
+
+func TestAffectedDiggerProjects(t *testing.T) {
+	stagingAndProduction := []diggerProject{
+		{Name: "staging", Dir: "terraform"},
+		{Name: "production", Dir: "terraform"},
+	}
+	eksProjects := []diggerProject{
+		{Name: "eks-staging", Dir: "eks", IncludePatterns: []string{"modules/eks/**"}},
+		{Name: "eks-production", Dir: "eks", IncludePatterns: []string{"modules/eks/**"}},
+	}
+	rootProjects := []diggerProject{
+		{Name: "dev", Dir: "."},
+		{Name: "staging", Dir: "."},
+		{Name: "sandbox", Dir: "."},
+		{Name: "production", Dir: "."},
+	}
+	terragruntProjects := []diggerProject{
+		{Name: "dns", Dir: "terraform/dns", Terragrunt: true},
+	}
+
+	tests := map[string]struct {
+		projects     []diggerProject
+		changedFiles []string
+		expected     []string
+	}{
+		"fileInProjectDir": {
+			projects:     stagingAndProduction,
+			changedFiles: []string{"terraform/risk-evaluation-postprocess.tf"},
+			expected:     []string{"staging", "production"},
+		},
+		"fileOutsideProjectDir": {
+			projects:     stagingAndProduction,
+			changedFiles: []string{"README.md"},
+		},
+		"fileInProjectDirWithIncludePatterns": {
+			projects:     eksProjects,
+			changedFiles: []string{"eks/environments/staging/staging.tfvars"},
+			expected:     []string{"eks-staging", "eks-production"},
+		},
+		"fileMatchesIncludePattern": {
+			projects:     eksProjects,
+			changedFiles: []string{"modules/eks/main.tf"},
+			expected:     []string{"eks-staging", "eks-production"},
+		},
+		"rootDirMatchesEveryFile": {
+			projects:     rootProjects,
+			changedFiles: []string{"README.md"},
+			expected:     []string{"dev", "staging", "sandbox", "production"},
+		},
+		"terragruntMatchesFileInDir": {
+			projects:     terragruntProjects,
+			changedFiles: []string{"terraform/dns/terragrunt.hcl"},
+			expected:     []string{"dns"},
+		},
+		"terragruntSkipsSubdirectory": {
+			projects:     terragruntProjects,
+			changedFiles: []string{"terraform/dns/sub/terragrunt.hcl"},
+		},
+		"excludePatternWins": {
+			projects:     []diggerProject{{Name: "app", Dir: "terraform", ExcludePatterns: []string{"terraform/docs/**"}}},
+			changedFiles: []string{"terraform/docs/x.md"},
+		},
+		"relativeIncludePatternJoinsDir": {
+			projects:     []diggerProject{{Name: "app", Dir: "terraform/app", IncludePatterns: []string{"./../modules/**"}}},
+			changedFiles: []string{"terraform/modules/x.tf"},
+			expected:     []string{"app"},
+		},
+		"renamedFileMatchesPreviousName": {
+			projects:     []diggerProject{{Name: "app", Dir: "terraform"}},
+			changedFiles: []string{"docs/old.tf", "terraform/old.tf"},
+			expected:     []string{"app"},
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			actual, err := affectedDiggerProjects(test.projects, test.changedFiles)
+
+			require.NoError(t, err)
+			assert.Equal(t, test.expected, actual)
+		})
+	}
+}
+
+func TestAffectedDiggerProjectsRejectsBracePatterns(t *testing.T) {
+	projects := []diggerProject{
+		{Name: "app", Dir: "terraform", IncludePatterns: []string{"terraform/{a,b}/**"}},
+	}
+
+	actual, err := affectedDiggerProjects(projects, []string{"terraform/a/main.tf"})
+
+	require.Error(t, err)
+	assert.Nil(t, actual)
 }
 
 func TestShouldUpdatePR(t *testing.T) {

@@ -59,6 +59,12 @@ type MockPullContext struct {
 	CheckRunsValue    []pull.CheckRun
 	CheckRunsErrValue error
 
+	ChangedFilesValue    []string
+	ChangedFilesErrValue error
+
+	BaseBranchFilesValue   map[string]string
+	BaseBranchFileErrValue error
+
 	IsTargetedValue    bool
 	IsTargetedErrValue error
 
@@ -131,6 +137,18 @@ func (c *MockPullContext) CurrentSuccessStatuses(ctx context.Context) ([]string,
 
 func (c *MockPullContext) LatestCheckRuns(ctx context.Context) ([]pull.CheckRun, error) {
 	return c.CheckRunsValue, c.CheckRunsErrValue
+}
+
+func (c *MockPullContext) ChangedFiles(ctx context.Context) ([]string, error) {
+	return c.ChangedFilesValue, c.ChangedFilesErrValue
+}
+
+func (c *MockPullContext) BaseBranchFile(ctx context.Context, path string) ([]byte, bool, error) {
+	if c.BaseBranchFileErrValue != nil {
+		return nil, false, c.BaseBranchFileErrValue
+	}
+	content, found := c.BaseBranchFilesValue[path]
+	return []byte(content), found, nil
 }
 
 func (c *MockPullContext) Labels(ctx context.Context) ([]string, error) {

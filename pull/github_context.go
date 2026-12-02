@@ -56,6 +56,7 @@ type GithubContext struct {
 	rulesetsFallbackMetric string
 	successStatuses        []string
 	latestCheckRuns        []CheckRun
+	changedFiles           []string
 }
 
 func NewGithubContext(client *github.Client, pr *github.PullRequest) Context {
@@ -388,6 +389,56 @@ func (ghc *GithubContext) LatestCheckRuns(ctx context.Context) ([]CheckRun, erro
 	}
 
 	return ghc.latestCheckRuns, nil
+}
+
+func (ghc *GithubContext) ChangedFiles(ctx context.Context) ([]string, error) {
+	if ghc.changedFiles == nil {
+		changedFiles := []string{}
+
+		opts := &github.ListOptions{PerPage: 100}
+		for {
+			files, res, err := ghc.client.PullRequests.ListFiles(ctx, ghc.owner, ghc.repo, ghc.number, opts)
+			if err != nil {
+				return nil, errors.Wrapf(err, "cannot list changed files on %s", ghc.Locator())
+			}
+
+			for _, file := range files {
+				changedFiles = append(changedFiles, file.GetFilename())
+				if file.GetPreviousFilename() != "" {
+					changedFiles = append(changedFiles, file.GetPreviousFilename())
+				}
+			}
+
+			if res.NextPage == 0 {
+				break
+			}
+			opts.Page = res.NextPage
+		}
+
+		ghc.changedFiles = changedFiles
+	}
+
+	return ghc.changedFiles, nil
+}
+
+func (ghc *GithubContext) BaseBranchFile(ctx context.Context, path string) ([]byte, bool, error) {
+	baseRef := ghc.pr.GetBase().GetRef()
+	fileContent, _, _, err := ghc.client.Repositories.GetContents(ctx, ghc.owner, ghc.repo, path, &github.RepositoryContentGetOptions{Ref: baseRef})
+	if err != nil {
+		if isNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, errors.Wrapf(err, "cannot get %s on branch %s of %s", path, baseRef, ghc.Locator())
+	}
+	if fileContent == nil {
+		return nil, false, errors.Errorf("%s on branch %s of %s is not a file", path, baseRef, ghc.Locator())
+	}
+
+	content, err := fileContent.GetContent()
+	if err != nil {
+		return nil, false, errors.Wrapf(err, "cannot decode %s on branch %s of %s", path, baseRef, ghc.Locator())
+	}
+	return []byte(content), true, nil
 }
 
 func requiredStatusesFromBranchProtection(protection *github.Protection) []string {

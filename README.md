@@ -263,10 +263,17 @@ merge:
   # If true, bulldozer will not merge a pull request with Digger checks until
   # every Digger project has a successful "<project>/apply" check run, or its
   # "<project>/plan" check run succeeded with the title
-  # "0 to create 0 to update 0 to delete". Digger projects are the
-  # "<project>/plan" check runs from the same GitHub App as "digger/plan".
-  # Pull requests without a "digger/plan" check run are not affected. The
-  # default is false.
+  # "0 to create 0 to update 0 to delete". The Digger projects are:
+  #   - the projects Digger planned: the "<project>/plan" check runs from the
+  #     same GitHub App as "digger/plan" (or "digger/apply")
+  #   - the projects that "digger.yml" (or "digger.yaml") on the base branch
+  #     marks as affected by the pull request's changed files. Bulldozer uses
+  #     Digger's rule for "dir", "include_patterns", "exclude_patterns" and
+  #     "terragrunt". With `dir: "."`, every changed file affects the project.
+  # Bulldozer reads the file from the base branch, so a pull request cannot
+  # remove a project to skip this check. Projects made by "generate_projects"
+  # are not read from the file. Pull requests with neither a "digger/plan" nor
+  # a "digger/apply" check run are not affected. The default is false.
   require_digger_project_applies: false
 
   # If true, bulldozer will delete branches after their pull requests merge.

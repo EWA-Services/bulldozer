@@ -74,6 +74,10 @@ type Context interface {
 
 	LatestCheckRuns(ctx context.Context) ([]CheckRun, error)
 
+	ChangedFiles(ctx context.Context) ([]string, error)
+
+	BaseBranchFile(ctx context.Context, path string) (content []byte, found bool, err error)
+
 	// Comments lists all comments on the pull request.
 	Comments(ctx context.Context) ([]string, error)
 
