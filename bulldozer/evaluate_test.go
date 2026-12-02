@@ -562,6 +562,46 @@ func TestShouldMerge(t *testing.T) {
 		assert.False(t, actualShouldMerge)
 	})
 
+	productionApplyRuns := func(productionApply pull.CheckRun) []pull.CheckRun {
+		return []pull.CheckRun{
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+			productionApply,
+		}
+	}
+
+	t.Run("diggerFailedApplyShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(productionApplyRuns(diggerRun("production/apply", "failure", ""))...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("diggerUnfinishedApplyShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(productionApplyRuns(diggerRun("production/apply", "", ""))...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("diggerOtherAppApplyShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(productionApplyRuns(
+			pull.CheckRun{Name: "production/apply", AppSlug: "other-app", Conclusion: "success"},
+		)...)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
 	diggerYML := `
 auto_merge: false
 projects:
