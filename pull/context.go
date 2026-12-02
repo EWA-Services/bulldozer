@@ -72,6 +72,8 @@ type Context interface {
 	// successful status checks for the pull request.
 	CurrentSuccessStatuses(ctx context.Context) ([]string, error)
 
+	LatestCheckRuns(ctx context.Context) ([]CheckRun, error)
+
 	// Comments lists all comments on the pull request.
 	Comments(ctx context.Context) ([]string, error)
 
@@ -100,4 +102,11 @@ type MergeState struct {
 type Commit struct {
 	SHA     string
 	Message string
+}
+
+type CheckRun struct {
+	Name        string
+	AppSlug     string
+	Conclusion  string
+	OutputTitle string
 }

@@ -98,6 +98,52 @@ func statusSetDifference(required, actual []string) []string {
 	return result
 }
 
+const (
+	diggerPlanCheck       = "digger/plan"
+	diggerPlanSuffix      = "/plan"
+	diggerApplySuffix     = "/apply"
+	diggerZeroChangeTitle = "0 to create 0 to update 0 to delete"
+)
+
+func unappliedDiggerProjects(runs []pull.CheckRun) []string {
+	diggerApp := ""
+	foundDiggerPlan := false
+	for _, run := range runs {
+		if run.Name == diggerPlanCheck {
+			diggerApp = run.AppSlug
+			foundDiggerPlan = true
+			break
+		}
+	}
+	if !foundDiggerPlan {
+		return nil
+	}
+
+	successfulApplies := make(map[string]bool)
+	for _, run := range runs {
+		if run.AppSlug == diggerApp && run.Conclusion == "success" && strings.HasSuffix(run.Name, diggerApplySuffix) {
+			successfulApplies[run.Name] = true
+		}
+	}
+
+	var unapplied []string
+	for _, run := range runs {
+		if run.AppSlug != diggerApp || run.Name == diggerPlanCheck || !strings.HasSuffix(run.Name, diggerPlanSuffix) {
+			continue
+		}
+
+		project := strings.TrimSuffix(run.Name, diggerPlanSuffix)
+		if successfulApplies[project+diggerApplySuffix] {
+			continue
+		}
+		if run.Conclusion == "success" && run.OutputTitle == diggerZeroChangeTitle {
+			continue
+		}
+		unapplied = append(unapplied, project)
+	}
+	return unapplied
+}
+
 // ShouldMergePR TODO: may want to return a richer type than bool
 func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeConfig) (bool, error) {
 	logger := zerolog.Ctx(ctx)
@@ -155,6 +201,19 @@ func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeC
 	if len(unsatisfiedStatuses) > 0 {
 		logger.Debug().Msgf("%s is deemed not mergeable because of unfulfilled status checks: [%s]", pullCtx.Locator(), strings.Join(unsatisfiedStatuses, ","))
 		return false, nil
+	}
+
+	if mergeConfig.RequireDiggerProjectApplies {
+		checkRuns, err := pullCtx.LatestCheckRuns(ctx)
+		if err != nil {
+			return false, errors.Wrap(err, "failed to determine Digger project check runs for merge")
+		}
+
+		unappliedProjects := unappliedDiggerProjects(checkRuns)
+		if len(unappliedProjects) > 0 {
+			logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
+			return false, nil
+		}
 	}
 
 	// Ignore required reviews and try a merge (which may fail with a 4XX).

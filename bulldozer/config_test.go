@@ -39,6 +39,7 @@ merge:
       body: summarize_commits
   delete_after_merge: true
   required_statuses: ["Test 1", "Test 2"]
+  require_digger_project_applies: true
 
 update:
   trigger:
@@ -60,6 +61,7 @@ update:
 			CommentSubstrings: []string{"==DO_NOT_MERGE=="},
 		}, actual.Merge.Ignore)
 		assert.Equal(t, []string{"Test 1", "Test 2"}, actual.Merge.RequiredStatuses)
+		assert.True(t, actual.Merge.RequireDiggerProjectApplies)
 
 		assert.Equal(t, *actual.Update.IgnoreDrafts, true)
 		assert.Equal(t, []string{"Test 3", "Test 4"}, actual.Update.RequiredStatuses)
@@ -82,6 +84,7 @@ merge:
 		assert.Empty(t, actual.Merge.Trigger)
 		assert.Empty(t, actual.Merge.Ignore)
 		assert.Empty(t, actual.Merge.RequiredStatuses)
+		assert.False(t, actual.Merge.RequireDiggerProjectApplies)
 
 		assert.Empty(t, actual.Update.Trigger)
 		assert.Empty(t, actual.Update.Ignore)

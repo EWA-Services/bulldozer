@@ -415,6 +415,152 @@ func TestShouldMerge(t *testing.T) {
 		require.Nil(t, err)
 		assert.True(t, actualShouldMerge)
 	})
+
+	diggerConfig := mergeConfig
+	diggerConfig.RequiredStatuses = []string{"digger/apply"}
+	diggerConfig.RequireDiggerProjectApplies = true
+
+	const zeroChangeTitle = "0 to create 0 to update 0 to delete"
+	diggerRun := func(name, conclusion, title string) pull.CheckRun {
+		return pull.CheckRun{Name: name, AppSlug: "digger", Conclusion: conclusion, OutputTitle: title}
+	}
+	diggerPullContext := func(runs ...pull.CheckRun) *pulltest.MockPullContext {
+		return &pulltest.MockPullContext{
+			LabelValue:           []string{"LABEL_MERGE"},
+			SuccessStatusesValue: []string{"digger/plan", "digger/apply"},
+			CheckRunsValue:       runs,
+		}
+	}
+
+	t.Run("diggerOnlyStagingApplyShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("diggerAllProjectAppliesShouldMerge", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+			diggerRun("production/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("diggerZeroChangePlanShouldMergeWithoutApply", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "success", zeroChangeTitle),
+			diggerRun("staging/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("diggerFailedPlanShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "failure", zeroChangeTitle),
+			diggerRun("staging/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("diggerUnfinishedPlanShouldntMerge", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "", ""),
+			diggerRun("staging/apply", "success", ""),
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
+	t.Run("diggerOtherAppPlanShouldMergeWithoutApply", func(t *testing.T) {
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+			pull.CheckRun{Name: "other/plan", AppSlug: "other-app", Conclusion: "success", OutputTitle: "1 to create 0 to update 0 to delete"},
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("diggerNoProjectChecksShouldMerge", func(t *testing.T) {
+		pc := diggerPullContext(
+			pull.CheckRun{Name: "build", AppSlug: "github-actions", Conclusion: "success"},
+		)
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("diggerSettingOffShouldMergeAfterOneApply", func(t *testing.T) {
+		settingOff := diggerConfig
+		settingOff.RequireDiggerProjectApplies = false
+		pc := diggerPullContext(
+			diggerRun("digger/plan", "success", ""),
+			diggerRun("digger/apply", "success", ""),
+			diggerRun("staging/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("production/plan", "success", "1 to create 3 to update 0 to delete"),
+			diggerRun("staging/apply", "success", ""),
+		)
+		pc.CheckRunsErrValue = errors.New("check runs must not be read when the setting is off")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, settingOff)
+
+		require.Nil(t, err)
+		assert.True(t, actualShouldMerge)
+	})
+
+	t.Run("diggerFailClosedOnCheckRunsErr", func(t *testing.T) {
+		pc := diggerPullContext()
+		pc.CheckRunsErrValue = errors.New("failure")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.NotNil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
 }
 
 func TestShouldUpdatePR(t *testing.T) {

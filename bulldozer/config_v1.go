@@ -53,6 +53,8 @@ type MergeConfig struct {
 	// Additional status checks that bulldozer should require
 	// (even if the branch protection settings doesn't require it)
 	RequiredStatuses []string `yaml:"required_statuses"`
+
+	RequireDiggerProjectApplies bool `yaml:"require_digger_project_applies"`
 }
 
 type MergeOptions struct {

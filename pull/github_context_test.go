@@ -133,6 +133,35 @@ func TestGithubContextRequiredStatusesRecordsNoChecksWhenBothSourcesEmpty(t *tes
 	assertCounterCount(t, registry, requiredStatusesRulesetsFallbackNotFoundKey, 1)
 }
 
+func TestGithubContextLatestCheckRunsRequestsLatestFilter(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/commits/head-sha/check-runs":
+			requests++
+			assert.Equal(t, "latest", r.URL.Query().Get("filter"))
+			w.Header().Set("Content-Type", "application/json")
+			mustWriteString(t, w, `{"total_count":2,"check_runs":[`+
+				`{"name":"production/plan","conclusion":"success","app":{"slug":"digger"},"output":{"title":"1 to create 3 to update 0 to delete"}},`+
+				`{"name":"production/apply","conclusion":"success","app":{"slug":"digger"},"output":{"title":"Apply succeeded"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	runs, err := ghc.LatestCheckRuns(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, requests)
+	assert.Equal(t, []CheckRun{
+		{Name: "production/plan", AppSlug: "digger", Conclusion: "success", OutputTitle: "1 to create 3 to update 0 to delete"},
+		{Name: "production/apply", AppSlug: "digger", Conclusion: "success", OutputTitle: "Apply succeeded"},
+	}, runs)
+}
+
 func newTestGithubContext(t *testing.T, server *httptest.Server) (*GithubContext, context.Context, metrics.Registry) {
 	t.Helper()
 

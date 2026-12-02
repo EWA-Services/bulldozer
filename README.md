@@ -260,6 +260,15 @@ merge:
   required_statuses:
     - "ci/circleci: ete-tests"
 
+  # If true, bulldozer will not merge a pull request with Digger checks until
+  # every Digger project has a successful "<project>/apply" check run, or its
+  # "<project>/plan" check run succeeded with the title
+  # "0 to create 0 to update 0 to delete". Digger projects are the
+  # "<project>/plan" check runs from the same GitHub App as "digger/plan".
+  # Pull requests without a "digger/plan" check run are not affected. The
+  # default is false.
+  require_digger_project_applies: false
+
   # If true, bulldozer will delete branches after their pull requests merge.
   delete_after_merge: true
 

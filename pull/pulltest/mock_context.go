@@ -56,6 +56,9 @@ type MockPullContext struct {
 	SuccessStatusesValue    []string
 	SuccessStatusesErrValue error
 
+	CheckRunsValue    []pull.CheckRun
+	CheckRunsErrValue error
+
 	IsTargetedValue    bool
 	IsTargetedErrValue error
 
@@ -124,6 +127,10 @@ func (c *MockPullContext) PushRestrictions(ctx context.Context) (bool, error) {
 
 func (c *MockPullContext) CurrentSuccessStatuses(ctx context.Context) ([]string, error) {
 	return c.SuccessStatusesValue, c.SuccessStatusesErrValue
+}
+
+func (c *MockPullContext) LatestCheckRuns(ctx context.Context) ([]pull.CheckRun, error) {
+	return c.CheckRunsValue, c.CheckRunsErrValue
 }
 
 func (c *MockPullContext) Labels(ctx context.Context) ([]string, error) {
