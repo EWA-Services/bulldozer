@@ -144,6 +144,19 @@ func unappliedDiggerProjects(runs []pull.CheckRun) []string {
 	return unapplied
 }
 
+func findUnappliedDiggerProjects(ctx context.Context, pullCtx pull.Context, mergeConfig MergeConfig) ([]string, error) {
+	if !mergeConfig.RequireDiggerProjectApplies {
+		return nil, nil
+	}
+
+	checkRuns, err := pullCtx.LatestCheckRuns(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to determine Digger project check runs for merge")
+	}
+
+	return unappliedDiggerProjects(checkRuns), nil
+}
+
 // ShouldMergePR TODO: may want to return a richer type than bool
 func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeConfig) (bool, error) {
 	logger := zerolog.Ctx(ctx)
@@ -203,17 +216,13 @@ func ShouldMergePR(ctx context.Context, pullCtx pull.Context, mergeConfig MergeC
 		return false, nil
 	}
 
-	if mergeConfig.RequireDiggerProjectApplies {
-		checkRuns, err := pullCtx.LatestCheckRuns(ctx)
-		if err != nil {
-			return false, errors.Wrap(err, "failed to determine Digger project check runs for merge")
-		}
-
-		unappliedProjects := unappliedDiggerProjects(checkRuns)
-		if len(unappliedProjects) > 0 {
-			logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
-			return false, nil
-		}
+	unappliedProjects, err := findUnappliedDiggerProjects(ctx, pullCtx, mergeConfig)
+	if err != nil {
+		return false, err
+	}
+	if len(unappliedProjects) > 0 {
+		logger.Debug().Msgf("%s is deemed not mergeable because of Digger projects without a successful apply: [%s]", pullCtx.Locator(), strings.Join(unappliedProjects, ","))
+		return false, nil
 	}
 
 	// Ignore required reviews and try a merge (which may fail with a 4XX).

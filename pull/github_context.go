@@ -356,36 +356,38 @@ func (ghc *GithubContext) CurrentSuccessStatuses(ctx context.Context) ([]string,
 }
 
 func (ghc *GithubContext) LatestCheckRuns(ctx context.Context) ([]CheckRun, error) {
-	if ghc.latestCheckRuns == nil {
-		latestCheckRuns := []CheckRun{}
-
-		checkOpts := &github.ListCheckRunsOptions{
-			Filter:      github.Ptr("latest"),
-			ListOptions: github.ListOptions{PerPage: 100},
-		}
-		for {
-			checkRuns, res, err := ghc.client.Checks.ListCheckRunsForRef(ctx, ghc.owner, ghc.repo, ghc.pr.GetHead().GetSHA(), checkOpts)
-			if err != nil {
-				return nil, errors.Wrapf(err, "cannot get latest check runs for SHA %s on %s", ghc.pr.GetHead().GetSHA(), ghc.Locator())
-			}
-
-			for _, run := range checkRuns.CheckRuns {
-				latestCheckRuns = append(latestCheckRuns, CheckRun{
-					Name:        run.GetName(),
-					AppSlug:     run.GetApp().GetSlug(),
-					Conclusion:  run.GetConclusion(),
-					OutputTitle: run.GetOutput().GetTitle(),
-				})
-			}
-
-			if res.NextPage == 0 {
-				break
-			}
-			checkOpts.Page = res.NextPage
-		}
-
-		ghc.latestCheckRuns = latestCheckRuns
+	if ghc.latestCheckRuns != nil {
+		return ghc.latestCheckRuns, nil
 	}
+
+	latestCheckRuns := []CheckRun{}
+
+	checkOpts := &github.ListCheckRunsOptions{
+		Filter:      github.Ptr("latest"),
+		ListOptions: github.ListOptions{PerPage: 100},
+	}
+	for {
+		checkRuns, res, err := ghc.client.Checks.ListCheckRunsForRef(ctx, ghc.owner, ghc.repo, ghc.pr.GetHead().GetSHA(), checkOpts)
+		if err != nil {
+			return nil, errors.Wrapf(err, "cannot get latest check runs for SHA %s on %s", ghc.pr.GetHead().GetSHA(), ghc.Locator())
+		}
+
+		for _, run := range checkRuns.CheckRuns {
+			latestCheckRuns = append(latestCheckRuns, CheckRun{
+				Name:        run.GetName(),
+				AppSlug:     run.GetApp().GetSlug(),
+				Conclusion:  run.GetConclusion(),
+				OutputTitle: run.GetOutput().GetTitle(),
+			})
+		}
+
+		if res.NextPage == 0 {
+			break
+		}
+		checkOpts.Page = res.NextPage
+	}
+
+	ghc.latestCheckRuns = latestCheckRuns
 
 	return ghc.latestCheckRuns, nil
 }
