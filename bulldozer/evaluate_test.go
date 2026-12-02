@@ -735,6 +735,16 @@ workflows:
 		assert.False(t, actualShouldMerge)
 	})
 
+	t.Run("baseBranchFileErrFailsClosed", func(t *testing.T) {
+		pc := affectedPullContext(terraformChange, stagingOnlyRuns()...)
+		pc.BaseBranchFileErrValue = errors.New("failure")
+
+		actualShouldMerge, err := ShouldMergePR(ctx, pc, diggerConfig)
+
+		require.NotNil(t, err)
+		assert.False(t, actualShouldMerge)
+	})
+
 	t.Run("noDiggerChecksSkipsDiggerConfigShouldMerge", func(t *testing.T) {
 		pc := affectedPullContext(terraformChange,
 			pull.CheckRun{Name: "build", AppSlug: "github-actions", Conclusion: "success"},

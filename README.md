@@ -269,7 +269,8 @@ merge:
   #   - the projects that "digger.yml" (or "digger.yaml") on the base branch
   #     marks as affected by the pull request's changed files. Bulldozer uses
   #     Digger's rule for "dir", "include_patterns", "exclude_patterns" and
-  #     "terragrunt". With `dir: "."`, every changed file affects the project.
+  #     "terragrunt". With `dir: "."` and no "terragrunt" or
+  #     "exclude_patterns", every changed file affects the project.
   # Bulldozer reads the file from the base branch, so a pull request cannot
   # remove a project to skip this check. Projects made by "generate_projects"
   # are not read from the file. Pull requests with neither a "digger/plan" nor

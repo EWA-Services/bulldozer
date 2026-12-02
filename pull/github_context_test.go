@@ -228,6 +228,29 @@ func TestGithubContextChangedFilesReadsAllPagesAndPreviousNames(t *testing.T) {
 	assert.Equal(t, []string{"terraform/main.tf", "docs/old.tf", "terraform/old.tf"}, files)
 }
 
+func TestGithubContextChangedFilesFailsWhenListIsIncomplete(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/pulls/1/files":
+			w.Header().Set("Content-Type", "application/json")
+			mustWriteString(t, w, `[{"filename":"terraform/main.tf","status":"modified"},{"filename":"terraform/vars.tf","status":"modified"}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+	ghc.pr.ChangedFiles = github.Ptr(3)
+
+	files, err := ghc.ChangedFiles(ctx)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read 2 of 3 changed files")
+	assert.Nil(t, files)
+	assert.Nil(t, ghc.changedFiles)
+}
+
 func TestGithubContextBaseBranchFileReadsBaseRef(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
