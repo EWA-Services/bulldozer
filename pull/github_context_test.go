@@ -274,6 +274,31 @@ func TestGithubContextChangedFilesGetsCountWhenPullRequestHasNone(t *testing.T) 
 	assert.Nil(t, ghc.changedFiles)
 }
 
+func TestGithubContextChangedFilesPassesWhenFetchedCountMatches(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/pulls/1/files":
+			mustWriteString(t, w, `[{"filename":"terraform/main.tf","status":"modified"}]`)
+		case "/repos/owner/repo/pulls/1":
+			requests++
+			mustWriteString(t, w, `{"number":1,"changed_files":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ghc, ctx, _ := newTestGithubContext(t, server)
+
+	files, err := ghc.ChangedFiles(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, requests)
+	assert.Equal(t, []string{"terraform/main.tf"}, files)
+}
+
 func TestGithubContextChangedFilesFailsWhenCountLookupFails(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
