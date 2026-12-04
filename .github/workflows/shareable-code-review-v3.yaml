@@ -2,7 +2,7 @@
 # sync/bundles/workflow-public-fork-code-review.yml. Edit the source in
 # EWA-Services/EWA-Actions; edits made in a fork copy are overwritten.
 ---
-name: Code Review V3 Claude
+name: Code Review V3
 
 on:
   workflow_call:
@@ -116,7 +116,7 @@ jobs:
       pull-requests: write
     with:
       review_version: ${{ inputs.review_version }}
-      review_engine: claude
+      review_engine: ${{ vars.AI_REVIEW_ENGINE == 'claude' && 'claude' || 'codex' }}
       actions_ref: ${{ inputs.actions_ref }}
       runner: ${{ inputs.runner }}
       pr_number: ${{ inputs.pr_number }}
