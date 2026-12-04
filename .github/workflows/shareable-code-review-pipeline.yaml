@@ -120,6 +120,8 @@ env:
   # give the judge only comments from people with access. Only "true" counts as private.
   REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
   AI_REVIEW_VERSION: ${{ inputs.review_version }}
+  # The CLI the scripts run; versions 3 to 6 and AGENT_RESOURCES_V1 run Claude unless the caller passes codex.
+  AI_REVIEW_ENGINE: ${{ inputs.review_engine }}
   AI_REVIEW_BREAKER_ENABLED: ${{ vars.AI_REVIEW_BREAKER_ENABLED != 'false' }}
 
 jobs:
@@ -162,7 +164,8 @@ jobs:
           AI-powered reviews use the repository's configured AI reviewer and the canonical `finn-pr-review` skill.
 
           **How to trigger a review:**
-          - Comment `/review` for a full PR inspection, with optional context after the command
+          - Comment `/review` to review the PR, with optional context for the reviewer after the command. An unchanged diff reuses an earlier approval or change request
+          - Comment `/full-review` to review the whole PR again, even when the diff is unchanged
           - Mention `@finn-codex` in a PR comment or inline thread to ask a question
           - An authorized approver can comment exactly `/ai-review-override` to accept the current PR head without another AI inspection
           - Comment exactly `/ai-review-breaker-reset` to resume a paused AI review:
@@ -263,6 +266,8 @@ jobs:
           CODEX_REASONING_EFFORT_INPUT: ${{ inputs.codex_reasoning_effort }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           REVIEW_ENGINE: ${{ inputs.review_engine }}
+          AI_REVIEW_CODEX_MODEL: ${{ vars.AI_REVIEW_CODEX_MODEL }}
+          AI_REVIEW_CODEX_REASONING_EFFORT: ${{ vars.AI_REVIEW_CODEX_REASONING_EFFORT }}
           AI_REVIEW_REASONING_EFFORT: ${{ vars.AI_REVIEW_REASONING_EFFORT }}
           AI_REVIEW_NO_COMMENTS: ${{ vars.AI_REVIEW_NO_COMMENTS }}
           AI_REVIEW_COMMENT_SCAN: ${{ vars.AI_REVIEW_COMMENT_SCAN }}
@@ -435,7 +440,7 @@ jobs:
         )
       }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.review_engine == 'claude' && 40 || 30 }}
+    timeout-minutes: ${{ (inputs.review_version == '1' || inputs.review_version == '2') && 30 || 40 }}
     concurrency:
       group: code-review-${{ github.repository }}-${{ needs.resolve-context.outputs.check_required == 'true' && needs.resolve-context.outputs.target_pr_number || github.run_id }}
       cancel-in-progress: true
@@ -635,7 +640,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.codex-github-token.outputs.token }}
           REVIEW_STACK_CONTEXT_PATH: ${{ runner.temp }}/review-v2-artifacts/stack-context.json
-          REVIEW_PR_COMMENTS_PATH: ${{ inputs.review_engine == 'claude' && env.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1' && format('{0}/review-v2-artifacts/pr-comments.json', runner.temp) || '' }}
+          # V3 to V6 give the judge the PR comments that the filter keeps, on either engine.
+          REVIEW_PR_COMMENTS_PATH: ${{ inputs.review_version != '1' && inputs.review_version != '2' && env.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1' && format('{0}/review-v2-artifacts/pr-comments.json', runner.temp) || '' }}
         run: python3 "${RUNNER_TEMP}/scripts/code_review/code_review_stack_context.py"
 
       - name: Collect Linear ticket description
@@ -647,12 +653,13 @@ jobs:
         run: python3 "${RUNNER_TEMP}/scripts/code_review/code_review_ticket_context.py"
 
       - name: Filter PR comments for the judge
-        if: needs.resolve-context.outputs.reply_required != 'true' && inputs.review_engine == 'claude' && env.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1'
+        if: needs.resolve-context.outputs.reply_required != 'true' && inputs.review_version != '1' && inputs.review_version != '2' && env.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1'
         # The judge reads comments only from a file the filter marked ok; a failed step removes the file.
         continue-on-error: true
         env:
           HOME: ${{ runner.temp }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (steps.claude-token.outputs.slot == '2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || secrets.CLAUDE_CODE_OAUTH_TOKEN) }}
+          CODEX_HOME: ${{ runner.temp }}/codex-home
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.review_engine == 'claude' && (steps.claude-token.outputs.slot == '2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || secrets.CLAUDE_CODE_OAUTH_TOKEN) || '' }}
           REVIEW_PR_COMMENTS_PATH: ${{ runner.temp }}/review-v2-artifacts/pr-comments.json
           REVIEW_STACK_CONTEXT_PATH: ${{ runner.temp }}/review-v2-artifacts/stack-context.json
           REVIEW_TICKET_DESCRIPTION_PATH: ${{ runner.temp }}/review-v2-artifacts/ticket-description.txt
@@ -704,7 +711,7 @@ jobs:
           HOME: ${{ runner.temp }}
           CODEX_GITHUB_TOKEN: ${{ steps.codex-github-token.outputs.token }}
           REVIEW_GH_TOKEN: ""
-          CODEX_TIMEOUT_SECONDS: ${{ inputs.review_engine == 'claude' && '1800' || '' }}
+          CODEX_TIMEOUT_SECONDS: ${{ (inputs.review_version != '1' && inputs.review_version != '2') && '1800' || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.review_engine == 'claude' && (steps.claude-token.outputs.slot == '2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || secrets.CLAUDE_CODE_OAUTH_TOKEN) || '' }}
           # Version 5 reads the mode and the changed lines that the prepare step saved.
           REVIEW_INCREMENT_PATH: ${{ runner.temp }}/review-v2-artifacts/increment.json
@@ -1511,7 +1518,7 @@ jobs:
 
       - name: Select Claude OAuth token
         id: claude-token
-        if: steps.tier.outputs.tier != ''
+        if: steps.tier.outputs.tier != '' && inputs.review_engine == 'claude'
         continue-on-error: true
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -1519,10 +1526,26 @@ jobs:
         run: python3 ewa-actions/scripts/code_review/code_review_claude_token.py
 
       - name: Install Claude CLI
-        if: steps.tier.outputs.tier != ''
+        if: steps.tier.outputs.tier != '' && inputs.review_engine == 'claude'
         run: |
           npm install --prefix "$RUNNER_TEMP/claude-cli" -g --ignore-scripts=false @anthropic-ai/claude-code@2.1.280
           echo "$RUNNER_TEMP/claude-cli/bin" >> "$GITHUB_PATH"
+
+      - name: Install Codex CLI
+        if: steps.tier.outputs.tier != '' && inputs.review_engine != 'claude'
+        env:
+          CODEX_VERSION: ${{ needs.resolve-context.outputs.codex_version }}
+        run: python3 ewa-actions/scripts/code_review/code_review_tooling.py install-codex
+
+      - name: Configure Codex authentication
+        if: steps.tier.outputs.tier != '' && inputs.review_engine != 'claude'
+        env:
+          CODEX_HOME: ${{ runner.temp }}/risk-codex-home
+          HOME: ${{ runner.temp }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: |
+          test -n "$CODEX_AUTH_JSON"
+          python3 ewa-actions/scripts/code_review/code_review_codex.py authenticate
 
       - name: Grade risk and post the route
         if: steps.tier.outputs.tier != ''
@@ -1530,8 +1553,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.route-token.outputs.token }}
           CLAUDE_CODE_OAUTH_TOKEN: >-
-            ${{ (steps.claude-token.outputs.slot == '2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2
-            || secrets.CLAUDE_CODE_OAUTH_TOKEN) }}
+            ${{ inputs.review_engine == 'claude' && (steps.claude-token.outputs.slot == '2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2
+            || secrets.CLAUDE_CODE_OAUTH_TOKEN) || '' }}
+          CODEX_HOME: ${{ runner.temp }}/risk-codex-home
+          RISK_MODEL: ${{ inputs.review_engine == 'claude' && 'claude-opus-5-5' || needs.resolve-context.outputs.codex_model }}
+          RISK_EFFORT: ${{ inputs.review_engine == 'claude' && 'high' || needs.resolve-context.outputs.codex_reasoning_effort }}
           TARGET_REPOSITORY: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ needs.resolve-context.outputs.target_pr_number }}
           REVIEWED_HEAD_SHA: >-
@@ -1553,5 +1579,8 @@ jobs:
             --pr "$TARGET_PR_NUMBER" \
             --head-sha "$REVIEWED_HEAD_SHA" \
             --tier "$REPOSITORY_TIER" \
-            --verdict "$FINAL_VERDICT"
+            --verdict "$FINAL_VERDICT" \
+            --engine "$AI_REVIEW_ENGINE" \
+            --model "$RISK_MODEL" \
+            --effort "$RISK_EFFORT"
 # yamllint enable rule:line-length
