@@ -16,6 +16,7 @@ package handler
 
 import (
 	"context"
+<<<<<<< HEAD
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -24,6 +25,10 @@ import (
 
 	"github.com/google/go-github/v93/github"
 	"github.com/palantir/go-githubapp/githubapp"
+=======
+	"testing"
+
+>>>>>>> upstream/develop
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,6 +62,7 @@ func TestCheckRunIgnoresNonPassingConclusion(t *testing.T) {
 
 	require.NoError(t, h.Handle(context.Background(), "check_run", "delivery", payload))
 }
+<<<<<<< HEAD
 
 func TestCheckRunWithoutPayloadPullRequestsUsesCommitAssociationBeforeBroadList(t *testing.T) {
 	const (
@@ -125,3 +131,5 @@ func (c *testClientCreator) NewInstallationClient(installationID int64) (*github
 }
 
 var _ githubapp.ClientCreator = &testClientCreator{}
+=======
+>>>>>>> upstream/develop
