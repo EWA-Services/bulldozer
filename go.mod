@@ -2,7 +2,11 @@ module github.com/palantir/bulldozer
 
 go 1.27.0
 
+<<<<<<< HEAD
 toolchain go1.27.4
+=======
+toolchain go1.27.5
+>>>>>>> upstream/develop
 
 require (
 	github.com/c2h5oh/datasize v0.0.0-20231215233829-aa82cc1e6500
