@@ -294,7 +294,7 @@ func attemptMerge(ctx context.Context, pullCtx pull.Context, merger Merger, meth
 	if err != nil {
 		var nerr *nonRetryableMergeError
 		if errors.As(err, &nerr) {
-			logger.Info().Msgf("Merge rejected: %s", nerr.Error())
+			logger.Error().Msgf("Merge rejected: %s", nerr.Error())
 			return false, false
 		}
 

@@ -29,28 +29,20 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// GitHub rejects the synchronous merge endpoint for a pull request that
-// belongs to a stack, with a 403 whose message contains this text. The async
-// merge endpoint is the only API that merges stacked pull requests.
 // https://docs.github.com/rest/pulls/pulls#merge-a-pull-request-asynchronously
 const stackedPullRequestMessage = "Merging stacked PRs via this endpoint is not supported"
 
 const (
-	asyncMergeStatusPending  = "pending"
-	asyncMergeStatusMerged   = "merged"
-	asyncMergeStatusEnqueued = "enqueued"
-	asyncMergeStatusFailed   = "failed"
+	asyncMergeStatusPending = "pending"
+	asyncMergeStatusMerged  = "merged"
+	asyncMergeStatusFailed  = "failed"
 )
 
-// Polling bounds for an accepted async merge. They are variables so tests can
-// shorten them.
 var (
 	asyncMergePollInterval = 2 * time.Second
 	asyncMergePollTimeout  = 60 * time.Second
 )
 
-// nonRetryableMergeError is a merge failure that another attempt with the
-// same evaluated head cannot fix.
 type nonRetryableMergeError struct {
 	msg string
 }
@@ -152,43 +144,51 @@ func (m *GitHubMerger) asyncMerge(ctx context.Context, pullCtx pull.Context, met
 	case asyncMergeStatusFailed:
 		return "", &nonRetryableMergeError{msg: fmt.Sprintf("async merge failed: %s", result.Details.Message)}
 	default:
-		// direct_merge never routes to a merge queue, so "enqueued" or an
-		// unknown status means GitHub did something Bulldozer did not ask for.
 		return "", &nonRetryableMergeError{msg: fmt.Sprintf("async merge ended with unexpected status %q: %s", result.Status, result.Details.Message)}
 	}
 }
 
-// doAsyncMerge sends a submit or poll request and decodes the result body,
-// which GitHub returns with 200 (done), 202 (accepted) and 409 (a request for
-// this pull request is already pending; the body names it).
 func (m *GitHubMerger) doAsyncMerge(req *http.Request) (*asyncMergeResult, error) {
-	var body []byte
 	var accepted *github.AcceptedError
 	var gerr *github.ErrorResponse
 	resp, err := m.client.BareDo(req)
 	switch {
 	case err == nil:
 		defer func() { _ = resp.Body.Close() }()
-		if body, err = io.ReadAll(resp.Body); err != nil {
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
 			return nil, errors.WithStack(err)
 		}
+		return decodeAsyncMergeResult(body)
 	case errors.As(err, &accepted):
-		body = accepted.Raw
+		return decodeAsyncMergeResult(accepted.Raw)
 	case errors.As(err, &gerr) && gerr.Response != nil && gerr.Response.StatusCode == http.StatusConflict:
-		if body, err = io.ReadAll(gerr.Response.Body); err != nil {
-			return nil, errors.WithStack(err)
-		}
+		return pendingAsyncMergeFromConflict(gerr)
 	default:
 		return nil, errors.WithStack(err)
 	}
+}
 
+func decodeAsyncMergeResult(body []byte) (*asyncMergeResult, error) {
 	var result asyncMergeResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, errors.Wrap(err, "could not decode async merge response")
 	}
 	if result.Status == "" {
-		// A 409 body carries the pending request's details without a status.
-		result.Status = asyncMergeStatusPending
+		return nil, errors.Errorf("async merge response has no status: %s", body)
 	}
+	return &result, nil
+}
+
+func pendingAsyncMergeFromConflict(gerr *github.ErrorResponse) (*asyncMergeResult, error) {
+	body, err := io.ReadAll(gerr.Response.Body)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	var result asyncMergeResult
+	if json.Unmarshal(body, &result) != nil || result.Details.UUID == "" {
+		return nil, errors.WithStack(gerr)
+	}
+	result.Status = asyncMergeStatusPending
 	return &result, nil
 }

@@ -17,6 +17,7 @@ package bulldozer
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,8 +34,6 @@ import (
 
 const stackedHeadSHA = "7c8b7cb80b570041c0f30441ea14ff1a3f1a4e48"
 
-// fakeStackedGitHub answers like GitHub does for a pull request in a stack:
-// the synchronous merge endpoint refuses it and the async endpoint takes it.
 type fakeStackedGitHub struct {
 	t             *testing.T
 	defaultBranch string
@@ -62,7 +61,11 @@ func (f *fakeStackedGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"default_branch":"` + f.defaultBranch + `"}`))
 	case r.Method == http.MethodPut && path == "/repos/o/r/pulls/1/merge-async":
 		f.asyncCalls++
-		require.NoError(f.t, json.NewDecoder(r.Body).Decode(&f.asyncBody))
+		if err := json.NewDecoder(r.Body).Decode(&f.asyncBody); err != nil {
+			f.t.Errorf("decode merge-async body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.WriteHeader(f.submitStatus)
 		_, _ = w.Write([]byte(f.submitBody))
 	case r.Method == http.MethodGet && path == "/repos/o/r/pulls/1/merge-async/req-1":
@@ -114,9 +117,6 @@ func TestStackedPullRequestMergesThroughAsyncEndpoint(t *testing.T) {
 	assert.True(t, merged)
 	assert.False(t, retry)
 	assert.Equal(t, 2, fake.polls, "must poll until GitHub reports the merge")
-	// The squash commit keeps the configured title and body (release-please
-	// reads the title), stays bound to the evaluated head, and never routes
-	// through a merge queue.
 	assert.Equal(t, map[string]any{
 		"commit_title":   "refactor: Remove replaced AMS telemetry [ENG-3234]",
 		"commit_message": "PR body",
@@ -163,4 +163,28 @@ func TestFailedAsyncMergeIsNotRetried(t *testing.T) {
 
 	assert.False(t, merged)
 	assert.False(t, retry, "the new head triggers its own evaluation")
+}
+
+func TestAsyncMergeConflictWithoutPendingRequestIsNotRetried(t *testing.T) {
+	fake := &fakeStackedGitHub{
+		t:             t,
+		defaultBranch: "main",
+		submitStatus:  http.StatusConflict,
+		submitBody:    `{"message":"Head branch was modified"}`,
+	}
+
+	merged, retry := runStackedMerge(t, fake, "main")
+
+	assert.False(t, merged)
+	assert.False(t, retry)
+	assert.Zero(t, fake.polls)
+}
+
+func TestNonStackedForbiddenMergeKeepsSynchronousPath(t *testing.T) {
+	err := github.CheckResponse(&http.Response{
+		StatusCode: http.StatusForbidden,
+		Body:       io.NopCloser(strings.NewReader(`{"message":"Resource not accessible by integration"}`)),
+	})
+
+	assert.False(t, isStackedPullRequestRejection(err))
 }
