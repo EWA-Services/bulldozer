@@ -8,6 +8,7 @@ policy:
   approval:
     - or:
         - finn-devops bypass no review required
+        - AI-only risk route
         - platform approver approval
         - platform approver approval without automatic requests
   disapproval:
@@ -35,6 +36,40 @@ approval_rules:
             - Validate PR Title and Description
             - ai-assistance-disclosure / AI Label Check
             - pre-commit-check
+  - name: AI-only risk route
+    description: >-
+      Approve when the risk grader routes this commit to AI-only review. The rule counts the comment
+      only from finn-ai-coder[bot], which posts it only after the AI review approved the same commit.
+    if:
+      targets_branch:
+        pattern: ^(main|master|develop|prod)$
+    options:
+      allow_author: false
+      invalidate_on_push: true
+      methods:
+        comments: []
+        comment_patterns:
+          - "^Risk route: AI only for [0-9a-f]{40}$"
+        github_review: false
+    requires:
+      count: 1
+      users: ["finn-ai-coder[bot]"]
+      conditions:
+        has_valid_signatures: true
+        has_status:
+          conclusions:
+            - success
+          statuses:
+            - Validate PR Title and Description
+            - ai-assistance-disclosure / AI Label Check
+            - pre-commit-check
+            - finn-ai-coder / review
+        has_workflow_result:
+          conclusions:
+            - success
+            - skipped
+          workflows:
+            - .github/workflows/pr-size-gate.yaml
   - name: platform approver approval
     description: Require one platform approver for pull requests to protected branches
     if:
