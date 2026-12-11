@@ -180,11 +180,26 @@ func TestAsyncMergeConflictWithoutPendingRequestIsNotRetried(t *testing.T) {
 	assert.Zero(t, fake.polls)
 }
 
-func TestNonStackedForbiddenMergeKeepsSynchronousPath(t *testing.T) {
+func TestOtherForbiddenErrorIsNotStackedRejection(t *testing.T) {
 	err := github.CheckResponse(&http.Response{
 		StatusCode: http.StatusForbidden,
 		Body:       io.NopCloser(strings.NewReader(`{"message":"Resource not accessible by integration"}`)),
 	})
 
 	assert.False(t, isStackedPullRequestRejection(err))
+}
+
+func TestAsyncMergeResponseWithoutStatusIsRetried(t *testing.T) {
+	fake := &fakeStackedGitHub{
+		t:             t,
+		defaultBranch: "main",
+		submitStatus:  http.StatusAccepted,
+		submitBody:    `{"details":{"uuid":"req-1"}}`,
+	}
+
+	merged, retry := runStackedMerge(t, fake, "main")
+
+	assert.False(t, merged)
+	assert.True(t, retry)
+	assert.Zero(t, fake.polls)
 }

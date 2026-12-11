@@ -29,7 +29,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// https://docs.github.com/rest/pulls/pulls#merge-a-pull-request-asynchronously
 const stackedPullRequestMessage = "Merging stacked PRs via this endpoint is not supported"
 
 const (
@@ -186,7 +185,10 @@ func pendingAsyncMergeFromConflict(gerr *github.ErrorResponse) (*asyncMergeResul
 		return nil, errors.WithStack(err)
 	}
 	var result asyncMergeResult
-	if json.Unmarshal(body, &result) != nil || result.Details.UUID == "" {
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, errors.Wrapf(gerr, "could not decode async merge conflict body: %v", err)
+	}
+	if result.Details.UUID == "" {
 		return nil, errors.WithStack(gerr)
 	}
 	result.Status = asyncMergeStatusPending
