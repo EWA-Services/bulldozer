@@ -103,6 +103,9 @@ func (m *GitHubMerger) defaultMerge(ctx context.Context, pullCtx pull.Context, m
 	}
 
 	result, _, err := m.client.PullRequests.Merge(ctx, pullCtx.Owner(), pullCtx.Repo(), pullCtx.Number(), msg.Message, &opts)
+	if isStackedPullRequestRejection(err) {
+		return m.asyncMerge(ctx, pullCtx, method, msg)
+	}
 	if err != nil {
 		return "", errors.WithStack(err)
 	}
@@ -289,6 +292,12 @@ func attemptMerge(ctx context.Context, pullCtx pull.Context, merger Merger, meth
 	logger.Info().Msgf("Attempting to merge pull request with method %s", method)
 	sha, err := merger.Merge(ctx, pullCtx, method, msg)
 	if err != nil {
+		var nerr *nonRetryableMergeError
+		if errors.As(err, &nerr) {
+			logger.Info().Msgf("Merge rejected: %s", nerr.Error())
+			return false, false
+		}
+
 		gerr, ok := errors.Cause(err).(*github.ErrorResponse)
 		if !ok {
 			logger.Error().Err(err).Msg("Failed to merge pull request")
