@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.6-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.5-finn.1...v1.20.6-finn.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* Merge stacked pull requests through the async merge endpoint [ENG-3697] ([#92](https://github.com/EWA-Services/bulldozer/issues/92)) ([2bd6e36](https://github.com/EWA-Services/bulldozer/commit/2bd6e36833daf63510ec33b77bda25b9d3e3a0a1))
+
 ## [1.20.5-finn.1](https://github.com/EWA-Services/bulldozer/compare/v1.20.4-finn.1...v1.20.5-finn.1) (2026-12-01)
 
 
