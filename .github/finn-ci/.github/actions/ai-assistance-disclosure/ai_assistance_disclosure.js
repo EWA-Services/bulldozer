@@ -135,6 +135,11 @@ function isAutomationPullRequest(pullRequest) {
   );
 }
 
+function isForkPullRequest(pullRequest, owner, repo) {
+  const headRepo = pullRequest.head && pullRequest.head.repo;
+  return !headRepo || headRepo.full_name !== `${owner}/${repo}`;
+}
+
 function isAlreadyExistsError(error) {
   if (!error || error.status !== 422) {
     return false;
@@ -291,8 +296,14 @@ async function run({ github, context, core }) {
     return;
   }
 
-  await ensureLabels({ github, owner, repo });
-  await upsertIntroComment({ github, owner, repo, issue_number });
+  if (isForkPullRequest(pullRequest, owner, repo)) {
+    core.warning(
+      'Fork PR: the pull_request token is read-only, so the AI Label Check skips the label and comment updates and only validates the disclosure.',
+    );
+  } else {
+    await ensureLabels({ github, owner, repo });
+    await upsertIntroComment({ github, owner, repo, issue_number });
+  }
 
   const labels = pullRequest.labels.map((label) => label.name);
   const failure = disclosureFailure(labels, pullRequest.body || '');
@@ -326,6 +337,7 @@ module.exports = {
   introCommentBody,
   isNotFoundError,
   isAutomationPullRequest,
+  isForkPullRequest,
   isAlreadyExistsError,
   listIntroComments,
   consolidateIntroComments,
