@@ -93,6 +93,8 @@ on:
         required: false # Accepted until downstream caller sync removes it.
       CODEX_AUTH_ALERT_WEBHOOK_URL:
         required: false
+      LOW_RISK_PR_CHAT_WEBHOOK_URL:
+        required: false
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY:
         required: false
       AI_REVIEW_TELEMETRY_SUPABASE_URL:
@@ -132,6 +134,7 @@ jobs:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
       CODEX_AUTH_ALERT_WEBHOOK_URL: ${{ secrets.CODEX_AUTH_ALERT_WEBHOOK_URL }}
+      LOW_RISK_PR_CHAT_WEBHOOK_URL: ${{ secrets.LOW_RISK_PR_CHAT_WEBHOOK_URL }}
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY: ${{ secrets.FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY }}
       AI_REVIEW_TELEMETRY_SUPABASE_URL: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_URL }}
       AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY }}

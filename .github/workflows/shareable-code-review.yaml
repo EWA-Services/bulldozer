@@ -95,6 +95,8 @@ on:
         required: false
       CODEX_AUTH_ALERT_WEBHOOK_URL:
         required: false
+      LOW_RISK_PR_CHAT_WEBHOOK_URL:
+        required: false
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY:
         required: false
       AI_REVIEW_TELEMETRY_SUPABASE_URL:
@@ -106,7 +108,7 @@ permissions: {}
 
 jobs:
   v1:
-    if: vars.AI_REVIEW_VERSION == '' || vars.AI_REVIEW_VERSION == '1'
+    if: vars.AI_REVIEW_VERSION == '1'
     uses: ./.github/workflows/shareable-code-review-pipeline.yaml
     permissions:
       actions: write
@@ -134,6 +136,7 @@ jobs:
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
       CODEX_AUTH_ALERT_WEBHOOK_URL: ${{ secrets.CODEX_AUTH_ALERT_WEBHOOK_URL }}
+      LOW_RISK_PR_CHAT_WEBHOOK_URL: ${{ secrets.LOW_RISK_PR_CHAT_WEBHOOK_URL }}
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY: ${{ secrets.FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY }}
       AI_REVIEW_TELEMETRY_SUPABASE_URL: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_URL }}
       AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY }}
@@ -141,8 +144,7 @@ jobs:
   v2:
     if: >-
       vars.AI_REVIEW_VERSION == '2' ||
-      ((vars.AI_REVIEW_VERSION == '3' || vars.AI_REVIEW_VERSION == '4' || vars.AI_REVIEW_VERSION == '5' ||
-        vars.AI_REVIEW_VERSION == '6' || vars.AI_REVIEW_VERSION == 'AGENT_RESOURCES_V1') &&
+      ((vars.AI_REVIEW_VERSION == '' || vars.AI_REVIEW_VERSION == '6' || vars.AI_REVIEW_VERSION == 'AGENT_RESOURCES_V1') &&
         (github.event_name == 'issue_comment' ||
          github.event_name == 'pull_request_review_comment'))
     uses: ./.github/workflows/shareable-code-review-v2.yaml
@@ -171,15 +173,16 @@ jobs:
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
       CODEX_AUTH_ALERT_WEBHOOK_URL: ${{ secrets.CODEX_AUTH_ALERT_WEBHOOK_URL }}
+      LOW_RISK_PR_CHAT_WEBHOOK_URL: ${{ secrets.LOW_RISK_PR_CHAT_WEBHOOK_URL }}
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY: ${{ secrets.FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY }}
       AI_REVIEW_TELEMETRY_SUPABASE_URL: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_URL }}
       AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
 
   v3:
+    name: ${{ vars.AI_REVIEW_VERSION == 'AGENT_RESOURCES_V1' && 'AGENT_RESOURCES_V1 review' || format('V{0} review', vars.AI_REVIEW_VERSION || '6') }}
     if: >-
-      (vars.AI_REVIEW_VERSION == '3' || vars.AI_REVIEW_VERSION == '4' || vars.AI_REVIEW_VERSION == '5' ||
-        vars.AI_REVIEW_VERSION == '6' || vars.AI_REVIEW_VERSION == 'AGENT_RESOURCES_V1') &&
+      (vars.AI_REVIEW_VERSION == '' || vars.AI_REVIEW_VERSION == '6' || vars.AI_REVIEW_VERSION == 'AGENT_RESOURCES_V1') &&
       github.event_name != 'issue_comment' &&
       github.event_name != 'pull_request_review_comment'
     uses: ./.github/workflows/shareable-code-review-v3.yaml
@@ -189,7 +192,7 @@ jobs:
       issues: write
       pull-requests: write
     with:
-      review_version: ${{ vars.AI_REVIEW_VERSION }}
+      review_version: ${{ vars.AI_REVIEW_VERSION || '6' }}
       actions_ref: ${{ inputs.actions_ref }}
       runner: ${{ inputs.runner }}
       pr_number: ${{ inputs.pr_number }}
@@ -211,18 +214,19 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+      LOW_RISK_PR_CHAT_WEBHOOK_URL: ${{ secrets.LOW_RISK_PR_CHAT_WEBHOOK_URL }}
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY: ${{ secrets.FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY }}
       AI_REVIEW_TELEMETRY_SUPABASE_URL: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_URL }}
       AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY }}
 
   invalid-review-version:
     name: Invalid AI review version
-    if: vars.AI_REVIEW_VERSION != '' && vars.AI_REVIEW_VERSION != '1' && vars.AI_REVIEW_VERSION != '2' && vars.AI_REVIEW_VERSION != '3' && vars.AI_REVIEW_VERSION != '4' && vars.AI_REVIEW_VERSION != '5' && vars.AI_REVIEW_VERSION != '6' && vars.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1'
+    if: vars.AI_REVIEW_VERSION != '' && vars.AI_REVIEW_VERSION != '1' && vars.AI_REVIEW_VERSION != '2' && vars.AI_REVIEW_VERSION != '6' && vars.AI_REVIEW_VERSION != 'AGENT_RESOURCES_V1'
     runs-on: ${{ inputs.runner }}
     permissions: {}
     steps:
       - name: Reject unsupported review version
         run: |
-          echo "::error::Unsupported AI_REVIEW_VERSION. Use 1, 2, 3, 4, 5, or 6, or AGENT_RESOURCES_V1 in EWA-Services/agent-resources only. Remove the repository variable to inherit the organization variable, or V1 when none is set."
+          echo "::error::Unsupported AI_REVIEW_VERSION. Use 1, 2, 6, or AGENT_RESOURCES_V1 in EWA-Services/agent-resources only. Remove the repository variable to inherit the organization variable, or V6 when none is set."
           exit 1
 # yamllint enable rule:line-length
