@@ -2,15 +2,15 @@
 # sync/bundles/workflow-public-fork-code-review.yml. Edit the source in
 # EWA-Services/EWA-Actions; edits made in a fork copy are overwritten.
 ---
-name: Code Review V3 Claude
+name: Code Review V3
 
 on:
   workflow_call:
     inputs:
       review_version:
-        description: Claude review version to run (3, 4, 5, 6, or AGENT_RESOURCES_V1)
+        description: Claude review version to run (6 or AGENT_RESOURCES_V1)
         required: false
-        default: "3"
+        default: "6"
         type: string
       actions_ref:
         description: EWA-Actions ref to check out for CI helper scripts
@@ -97,6 +97,8 @@ on:
         required: false
       CODEX_AUTH_ALERT_WEBHOOK_URL:
         required: false
+      LOW_RISK_PR_CHAT_WEBHOOK_URL:
+        required: false
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY:
         required: false
       AI_REVIEW_TELEMETRY_SUPABASE_URL:
@@ -107,7 +109,33 @@ on:
 permissions: {}
 
 jobs:
+  choose-engine:
+    runs-on: ${{ inputs.runner }}
+    permissions: {}
+    outputs:
+      engine: ${{ steps.engine.outputs.engine }}
+    steps:
+      - name: Checkout EWA-Actions helper
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          repository: EWA-Services/EWA-Actions
+          ref: ${{ inputs.actions_ref }}
+          path: .ewa-actions-engine-helper
+          sparse-checkout: scripts/code_review
+          token: ${{ secrets.FINN_DEVOPS_PERSONAL_ACCESS_TOKEN }}
+          persist-credentials: false
+
+      - name: Choose review engine
+        id: engine
+        env:
+          AI_REVIEW_VERSION: ${{ inputs.review_version }}
+          AI_REVIEW_ENGINE: ${{ vars.AI_REVIEW_ENGINE }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+        run: python3 .ewa-actions-engine-helper/scripts/code_review/code_review_claude_token.py engine
+
   review:
+    needs: choose-engine
     uses: ./.github/workflows/shareable-code-review-pipeline.yaml
     permissions:
       actions: write
@@ -116,7 +144,7 @@ jobs:
       pull-requests: write
     with:
       review_version: ${{ inputs.review_version }}
-      review_engine: claude
+      review_engine: ${{ needs.choose-engine.outputs.engine }}
       actions_ref: ${{ inputs.actions_ref }}
       runner: ${{ inputs.runner }}
       pr_number: ${{ inputs.pr_number }}
@@ -139,6 +167,7 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
       CODEX_AUTH_ALERT_WEBHOOK_URL: ${{ secrets.CODEX_AUTH_ALERT_WEBHOOK_URL }}
+      LOW_RISK_PR_CHAT_WEBHOOK_URL: ${{ secrets.LOW_RISK_PR_CHAT_WEBHOOK_URL }}
       FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY: ${{ secrets.FINN_AI_CODER_GITHUB_APP_PRIVATE_KEY }}
       AI_REVIEW_TELEMETRY_SUPABASE_URL: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_URL }}
       AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.AI_REVIEW_TELEMETRY_SUPABASE_SERVICE_ROLE_KEY }}

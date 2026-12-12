@@ -36,6 +36,7 @@ jobs:
             ai-review-breaker-reset
             ai-review-override
             full-review
+            growthbook-audit-override
             growthbook-override
             no-experiment
             pr-size-override
