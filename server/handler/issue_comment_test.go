@@ -63,7 +63,11 @@ func TestIssueCommentOnlyLoadsPullRequests(t *testing.T) {
 			client, err := github.NewClient(github.WithEnterpriseURLs(srv.URL, srv.URL))
 			require.NoError(t, err)
 
+<<<<<<< HEAD
 			h := &IssueComment{Base: Base{ClientCreator: &staticClientCreator{client: client}}}
+=======
+			h := &IssueComment{ClientCreator: &staticClientCreator{client: client}}
+>>>>>>> upstream/develop
 			payload := fmt.Appendf(nil, `{
 				"action": "created",
 				"issue": %s,
