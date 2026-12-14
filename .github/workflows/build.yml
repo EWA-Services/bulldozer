@@ -2,13 +2,16 @@ name: Build
 
 on:
   push:
+<<<<<<< HEAD
     tags-ignore:
       - "**"
+=======
+    branches: [develop]
+    tags:
+      - 'v[0-9]*'
+>>>>>>> upstream/develop
 
   pull_request:
-
-  release:
-    types: [published]
 
 jobs:
   Verify:
@@ -18,7 +21,7 @@ jobs:
       GOPATH: /home/runner/go
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -29,12 +32,12 @@ jobs:
           echo "version=${GO_VERSION}" >> $GITHUB_OUTPUT
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go_version.outputs.version }}
 
       - name: Cache Godel assets
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.godel
           key: ${{ runner.os }}-godel-${{ hashFiles('godelw', 'godel/config/godel.yml') }}
@@ -53,7 +56,7 @@ jobs:
       GOPATH: /home/runner/go
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -64,12 +67,12 @@ jobs:
           echo "version=${GO_VERSION}" >> $GITHUB_OUTPUT
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go_version.outputs.version }}
 
       - name: Cache Godel assets
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.godel
           key: ${{ runner.os }}-godel-${{ hashFiles('godelw', 'godel/config/godel.yml') }}
@@ -83,7 +86,7 @@ jobs:
         run: ./godelw docker build --verbose
 
       - name: Archive distribution
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist
           path: |
@@ -94,11 +97,32 @@ jobs:
       # Include them here to avoid exporting the Docker container as an artifact
       #
 
+<<<<<<< HEAD
       - name: Publish release assets
         if: ${{ github.event_name == 'release' }}
         run: |
           repo_name="${GITHUB_REPOSITORY#*/}"
           ./godelw publish github --add-v-prefix --api-url="${GITHUB_API_URL}" --user="${GITHUB_REPOSITORY_OWNER}" --repository="${repo_name}" --token="${{ secrets.GITHUB_TOKEN }}"
+=======
+      - name: Login to Docker Hub
+        if: ${{ github.event_name == 'push' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+      - name: Push snapshot image to Docker Hub
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        run: ./godelw docker push --tags=snapshot
+
+      - name: Push release image to Docker Hub
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: ./godelw docker push --tags=latest,version
+
+      - name: Publish release assets
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: ./godelw publish github --add-v-prefix --api-url=${GITHUB_API_URL} --user=palantir --repository=bulldozer --token=${{ secrets.GITHUB_TOKEN }}
+>>>>>>> upstream/develop
 
   ci-all:
     runs-on: finn-runners
