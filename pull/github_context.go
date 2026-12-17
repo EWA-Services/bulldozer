@@ -20,7 +20,10 @@ import (
 	"net/http"
 
 	"github.com/google/go-github/v93/github"
+<<<<<<< HEAD
 	"github.com/palantir/go-baseapp/baseapp"
+=======
+>>>>>>> upstream/develop
 	"github.com/pkg/errors"
 	"github.com/rcrowley/go-metrics"
 	"github.com/rs/zerolog"
