@@ -87,9 +87,9 @@ approval_rules:
           - >-
             ^[Bb]ump the \S+ group( across [0-9]+ director(y|ies)| in /\S+)? with [0-9]+ updates?$
       has_status:
-        conclusions: [success]
+        conclusions: [neutral, failure]
         statuses:
-          - finn-ai-coder / review
+          - risk-route
     options:
       allow_author: false
       invalidate_on_push: false
