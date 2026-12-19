@@ -1,6 +1,7 @@
 package objx
 
 import (
+	"errors"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -50,7 +51,14 @@ func (m Map) Get(selector string) *Value {
 // Set sets the value using the specified selector and
 // returns the object on which Set was called.
 //
+<<<<<<< HEAD
 // Set can only operate directly on map[string]any and []interface
+=======
+// Set operates on Map, map[string]any, and slices. Indexed writes modify
+// existing slices in place. Values must be assignable to the slice's element
+// type; nil is accepted only for element types that can hold nil. Out-of-range
+// indexes and incompatible element values are ignored.
+>>>>>>> upstream/develop
 //
 // # Example
 //
@@ -102,9 +110,52 @@ func getIndex(s string) (int, string) {
 	return -1, s
 }
 
-// getKey returns the key which is held in s by two brackets.
-// It also returns the next selector.
-func getKey(s string) (string, string) {
+type keyOverflowState int
+
+const (
+	keyNoOverflow keyOverflowState = iota
+	keyRangeError                  // Atoi may return ErrRange before reaching nondigits.
+	keyOverflowPending
+)
+
+// overflows resolves a pending bracket only when Set would replace a slice.
+func (state keyOverflowState) overflows(selector string) bool {
+	if state == keyOverflowPending {
+		matches := mapAccessRegex.FindStringSubmatch(selector)
+		if len(matches) > 0 && matches[1] == "" {
+			_, err := strconv.Atoi(matches[2])
+			return errors.Is(err, strconv.ErrRange) && isDecimalInteger(matches[2])
+		}
+		return false
+	}
+	if state == keyRangeError {
+		// getKey leaves the bracket with the range error in selector.
+		end := strings.IndexByte(selector, ']')
+		return end > 1 && selector[0] == '[' && isDecimalInteger(selector[1:end])
+	}
+	return false
+}
+
+// isDecimalInteger checks the whole token because Atoi may report overflow
+// before reaching a trailing nonnumeric character.
+func isDecimalInteger(s string) bool {
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// getKey returns the current key, the next selector, and overflow metadata.
+// A bracket following a consumed key is left pending until needed by Set.
+func getKey(s string) (string, string, keyOverflowState) {
 	selSegs := strings.SplitN(s, PathSeparator, 2)
 	thisSel := selSegs[0]
 	nextSel := ""
@@ -114,6 +165,7 @@ func getKey(s string) (string, string) {
 	}
 
 	mapMatches := mapAccessRegex.FindStringSubmatch(s)
+	overflow := keyNoOverflow
 	if len(mapMatches) > 0 {
 		if _, err := strconv.Atoi(mapMatches[2]); err != nil {
 			thisSel = mapMatches[1]
@@ -122,13 +174,16 @@ func getKey(s string) (string, string) {
 			if thisSel == "" {
 				thisSel = mapMatches[2]
 				nextSel = mapMatches[3]
+				overflow = keyOverflowPending
+			} else if errors.Is(err, strconv.ErrRange) {
+				overflow = keyRangeError
 			}
 
 			nextSel = strings.TrimPrefix(nextSel, ".")
 		}
 	}
 
-	return thisSel, nextSel
+	return thisSel, nextSel, overflow
 }
 
 type accessAction int
@@ -142,7 +197,11 @@ const (
 // access accesses the object using the selector and performs the
 // appropriate action.
 func access(current any, selector string, value any, action accessAction) (any, bool) {
+<<<<<<< HEAD
 	thisSel, nextSel := getKey(selector)
+=======
+	thisSel, nextSel, overflow := getKey(selector)
+>>>>>>> upstream/develop
 
 	indexes := []int{}
 	for strings.Contains(thisSel, "[") {
@@ -184,7 +243,16 @@ func access(current any, selector string, value any, action accessAction) (any, 
 			_, ok = curMSI[thisSel].(Map)
 		}
 
+<<<<<<< HEAD
 		if (curMSI[thisSel] == nil || !ok) && len(indexes) == 0 && action == actionSet {
+=======
+		if len(indexes) == 0 && action == actionSet && (!ok || reflect.ValueOf(curMSI[thisSel]).IsNil()) {
+			// An overflowing bracket index is parsed as a map key. Do not
+			// replace an existing slice with a map to follow it.
+			if reflect.ValueOf(curMSI[thisSel]).Kind() == reflect.Slice && overflow.overflows(nextSel) {
+				return nil, false
+			}
+>>>>>>> upstream/develop
 			curMSI[thisSel] = map[string]any{}
 		}
 
@@ -203,6 +271,7 @@ func access(current any, selector string, value any, action accessAction) (any, 
 			num--
 			index := indexes[num]
 			indexes = indexes[:num]
+<<<<<<< HEAD
 			if array, ok := interSlice(current); ok {
 				if index >= 0 && index < len(array) {
 					if action == actionSet && nextSel == "" && num == 0 {
@@ -214,6 +283,19 @@ func access(current any, selector string, value any, action accessAction) (any, 
 					return nil, false
 				}
 			} else {
+=======
+			if action == actionSet && nextSel == "" && num == 0 {
+				return nil, setSliceIndex(current, index, value)
+			}
+			item, ok := sliceIndex(current, index)
+			if !ok {
+				return nil, false
+			}
+			current = item
+		}
+		if action == actionSet {
+			if v := reflect.ValueOf(current); v.Kind() == reflect.Map && v.IsNil() {
+>>>>>>> upstream/develop
 				return nil, false
 			}
 		}
@@ -225,6 +307,7 @@ func access(current any, selector string, value any, action accessAction) (any, 
 	return current, true
 }
 
+<<<<<<< HEAD
 // deleteSliceIndex copies slices along an index path, which getIndex builds in
 // reverse order. Nothing is copied or replaced unless the whole path exists.
 func deleteSliceIndex(current any, indexes []int) (any, bool) {
@@ -255,18 +338,86 @@ func deleteSliceIndex(current any, indexes []int) (any, bool) {
 func interSlice(slice any) ([]any, bool) {
 	if array, ok := slice.([]any); ok {
 		return array, ok
+=======
+// setSliceIndex assigns to an existing slice element without copying the slice.
+func setSliceIndex(current any, index int, value any) bool {
+	if array, ok := current.([]any); ok {
+		if index < 0 || index >= len(array) {
+			return false
+		}
+		array[index] = value
+		return true
+>>>>>>> upstream/develop
 	}
 
-	s := reflect.ValueOf(slice)
+	s := reflect.ValueOf(current)
+	if s.Kind() != reflect.Slice || index < 0 || index >= s.Len() {
+		return false
+	}
+	element := s.Index(index)
+	if value == nil {
+		switch element.Kind() {
+		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+			element.SetZero()
+			return true
+		default:
+			return false
+		}
+	}
+
+	v := reflect.ValueOf(value)
+	if !v.Type().AssignableTo(element.Type()) {
+		return false
+	}
+	element.Set(v)
+	return true
+}
+
+// deleteSliceIndex copies slices along an index path, which getIndex builds in
+// reverse order. Nothing is copied or replaced unless the whole path exists.
+func deleteSliceIndex(current any, indexes []int) (any, bool) {
+	s := reflect.ValueOf(current)
 	if s.Kind() != reflect.Slice {
 		return nil, false
 	}
+	index := indexes[len(indexes)-1]
+	if index < 0 || index >= s.Len() {
+		return nil, false
+	}
+	if len(indexes) == 1 {
+		out := reflect.MakeSlice(s.Type(), s.Len()-1, s.Len()-1)
+		reflect.Copy(out, s.Slice(0, index))
+		reflect.Copy(out.Slice(index, out.Len()), s.Slice(index+1, s.Len()))
+		return out.Interface(), true
+	}
+	updated, ok := deleteSliceIndex(s.Index(index).Interface(), indexes[:len(indexes)-1])
+	if !ok {
+		return nil, false
+	}
+	out := reflect.MakeSlice(s.Type(), s.Len(), s.Len())
+	reflect.Copy(out, s)
+	out.Index(index).Set(reflect.ValueOf(updated))
+	return out.Interface(), true
+}
 
+<<<<<<< HEAD
 	ret := make([]any, s.Len())
 
 	for i := range ret {
 		ret[i] = s.Index(i).Interface()
+=======
+func sliceIndex(slice any, index int) (any, bool) {
+	if array, ok := slice.([]any); ok {
+		if index < 0 || index >= len(array) {
+			return nil, false
+		}
+		return array[index], true
+>>>>>>> upstream/develop
 	}
 
-	return ret, true
+	s := reflect.ValueOf(slice)
+	if s.Kind() != reflect.Slice || index < 0 || index >= s.Len() {
+		return nil, false
+	}
+	return s.Index(index).Interface(), true
 }
