@@ -1,3 +1,4 @@
+---
 name: Build
 
 on:
@@ -5,14 +6,17 @@ on:
     tags-ignore:
       - "**"
 
-  pull_request:
+  pull_request: {}
 
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   Verify:
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
 
     env:
       GOPATH: /home/runner/go
@@ -45,7 +49,7 @@ jobs:
         run: ./godelw verify --apply=false
 
   Dist:
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     permissions:
       contents: write
 
@@ -98,20 +102,32 @@ jobs:
         if: ${{ github.event_name == 'release' }}
         run: |
           repo_name="${GITHUB_REPOSITORY#*/}"
-          ./godelw publish github --add-v-prefix --api-url="${GITHUB_API_URL}" --user="${GITHUB_REPOSITORY_OWNER}" --repository="${repo_name}" --token="${{ secrets.GITHUB_TOKEN }}"
+          ./godelw publish github \
+            --add-v-prefix \
+            --api-url="${GITHUB_API_URL}" \
+            --user="${GITHUB_REPOSITORY_OWNER}" \
+            --repository="${repo_name}" \
+            --token="${{ secrets.GITHUB_TOKEN }}"
 
   ci-all:
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     if: ${{ !cancelled() }}
     needs:
       - Verify
       - Dist
     steps:
-    - name: Check required job results
-      run: |
-        if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" == "true" ]]; then
-          echo "One or more required jobs did not succeed"
-          echo '${{ toJSON(needs) }}'
-          exit 1
-        fi
-        echo "All required jobs succeeded"
+      - name: Check required job results
+        env:
+          REQUIRED_RESULTS_FAILED: >-
+            ${{
+              contains(needs.*.result, 'failure') ||
+              contains(needs.*.result, 'cancelled') ||
+              contains(needs.*.result, 'skipped')
+            }}
+        run: |
+          if [[ "${REQUIRED_RESULTS_FAILED}" == "true" ]]; then
+            echo "One or more required jobs did not succeed"
+            echo '${{ toJSON(needs) }}'
+            exit 1
+          fi
+          echo "All required jobs succeeded"
