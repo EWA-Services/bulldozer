@@ -13,7 +13,7 @@ permissions: {}
 jobs:
   ai-assistance-disclosure:
     name: AI Label Check
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     # Reduce duplicate work; the action refetches PR state because run ordering is not guaranteed.
     concurrency:
       group: ai-label-check-${{ github.repository }}-${{ github.event.pull_request.number || github.run_id }}

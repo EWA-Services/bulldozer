@@ -29,7 +29,7 @@ jobs:
         pr-size-rerun-${{ github.repository }}-${{
         github.event.client_payload.github.payload.issue.number }}
       cancel-in-progress: true
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     steps:
       # Fork PRs use base-owned helpers; same-repository branches can validate helper changes.
       - name: Checkout repository CI helpers
@@ -63,7 +63,7 @@ jobs:
     concurrency:
       group: pr-size-evaluate-${{ github.repository }}-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     steps:
       - id: pull-request
         name: Resolve pull request

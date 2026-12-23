@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   validate-pr-title-and-description:
     name: Validate PR Title and Description
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
