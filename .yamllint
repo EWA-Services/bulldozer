@@ -6,6 +6,7 @@ extends: default
 ignore: |
   helm-charts/*/templates/*.yaml
   helm-charts/*/templates/**/*.yaml
+  pnpm-lock.yaml
 rules:
   braces:
     max-spaces-inside: 1

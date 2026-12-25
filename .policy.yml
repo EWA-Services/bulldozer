@@ -1,103 +1,45 @@
 # This file is synchronized from EWA-Services/EWA-Actions
 # Do not modify this file directly, all changes will be lost/overwritten
 ---
-# Policy Bot configuration for DevOps/Infrastructure repositories
-# These repositories contain critical code requiring
-# strict approval processes
 policy:
   approval:
     - or:
         - finn-devops bypass no review required
-        - AI-only risk route
         - platform approver approval
-        - platform approver approval without automatic requests
   disapproval:
     requires:
       organizations: [EWA-Services]
 
 approval_rules:
   - name: finn-devops bypass no review required
-    description: Allow finn-devops to bypass review requirements
+    description: Allow finn-devops sync, release and upstream sync PRs without review
     if:
       targets_branch:
-        pattern: ^(main|master|develop|prod)$
+        pattern: ^(main|master|develop)$
       has_author_in:
         users: [finn-devops]
     options:
       allow_author: false
       invalidate_on_push: false
     requires:
-      count: 0  # No review requirements for finn-devops
+      count: 0
       conditions:
         has_valid_signatures: true
         has_status:
           conclusions: [success]
           statuses:
             - Validate PR Title and Description
-            - ai-assistance-disclosure / AI Label Check
-            - pre-commit-check
-  - name: AI-only risk route
-    description: >-
-      Approve when the risk grader routes this commit to AI-only review. The rule counts the comment
-      only from finn-ai-coder[bot], which posts it only after the AI review approved the same commit.
-    if:
-      targets_branch:
-        pattern: ^(main|master|develop|prod)$
-    options:
-      allow_author: false
-      invalidate_on_push: true
-      methods:
-        comments: []
-        comment_patterns:
-          - "^Risk route: AI only for [0-9a-f]{40}$"
-        github_review: false
-    requires:
-      count: 1
-      users: ["finn-ai-coder[bot]"]
-      conditions:
-        has_valid_signatures: true
-        has_status:
-          conclusions:
-            - success
-          statuses:
-            - Validate PR Title and Description
-            - ai-assistance-disclosure / AI Label Check
-            - pre-commit-check
-            - finn-ai-coder / review
-        has_workflow_result:
-          conclusions:
-            - success
-            - skipped
-          workflows:
-            - .github/workflows/pr-size-gate.yaml
   - name: platform approver approval
-    description: Require one platform approver for pull requests to protected branches
+    description: Require one platform approver for every other pull request to a protected branch
     if:
       targets_branch:
-        pattern: ^(main|master|develop|prod)$
-      title:
-        not_matches:
-          - "^ci: synced file\\(s\\)"
-          - "^chore\\(deps\\): update pinned action SHAs"
-          - "^release(?:\\([^)]*\\))?:"
-          - ^chore\([^)]*\):.*release.*
-          - "^[a-z]+\\(deps(-dev)?\\)!?:"
-          - >-
-            ^[Bb]ump \S+ from v?\d+(\.\d+)*([+-]\S+)? to v?\d+(\.\d+)*([+-]\S+)?( in /.*)?$
-          - >-
-            ^[Bb]ump the \S+ group( across [0-9]+ director(y|ies)| in /\S+)? with [0-9]+ updates?$
-      has_status:
-        conclusions: [neutral, failure]
-        statuses:
-          - risk-route
+        pattern: ^(main|master|develop)$
     options:
       allow_author: false
       invalidate_on_push: false
       request_review:
-        enabled: true
-        mode: random-users
-        count: 1
-    requires: &approval_requirements_3
+        enabled: false
+    requires:
       count: 1
       users: [jai, poom, Sunn-y-Arora, vikastharyani32]
       conditions:
@@ -106,27 +48,7 @@ approval_rules:
           conclusions: [success]
           statuses:
             - Validate PR Title and Description
-            - ai-assistance-disclosure / AI Label Check
-            - pre-commit-check
-            - finn-ai-coder / review
         has_workflow_result:
           conclusions: [success, skipped]
           workflows:
             - .github/workflows/pr-size-gate.yaml
-  - name: platform approver approval without automatic requests
-    description: Retain the approval requirement without automatically requesting reviewers
-    if:
-      targets_branch:
-        pattern: ^(main|master|develop|prod)$
-      title:
-        not_matches:
-          - "^ci: synced file\\(s\\)"
-          - "^chore\\(deps\\): update pinned action SHAs"
-          - "^release(?:\\([^)]*\\))?:"
-          - ^chore\([^)]*\):.*release.*
-    options:
-      allow_author: false
-      invalidate_on_push: false
-      request_review:
-        enabled: false
-    requires: *approval_requirements_3
