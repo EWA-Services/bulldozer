@@ -1,3 +1,6 @@
+# This workflow file is synchronized from EWA-Services/EWA-Actions
+# Do not modify this file directly, all changes will be lost/overwritten
+---
 name: upstream-sync
 
 on:
@@ -5,34 +8,65 @@ on:
     - cron: 0 6 * * *
   workflow_dispatch: {}
 
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 env:
-  UPSTREAM_REPO: palantir/bulldozer
-  UPSTREAM_BRANCH: develop
+  FORK_BRANCH: main
 
 jobs:
   sync:
-    runs-on: finn-runners
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout fork
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.FINN_DEVOPS_PERSONAL_ACCESS_TOKEN }}
-
-      - name: Add upstream remote and fetch
+      - name: Resolve upstream repository
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git config user.name "EWA DevOps"
-          git config user.email "devops@ewa-services.com"
+          parent_query='"\(.parent.full_name // "") \(.parent.default_branch // "")"'
+          repo_info=$(gh api "repos/${GITHUB_REPOSITORY}" --jq "${parent_query}")
+          read -r upstream_repo upstream_branch <<< "${repo_info}"
+          if [ -z "${upstream_repo}" ] || [ -z "${upstream_branch}" ]; then
+            echo "::error::${GITHUB_REPOSITORY} is not a fork, so it has no upstream to sync from."
+            exit 1
+          fi
+          echo "repo=${upstream_repo}" >> "$GITHUB_OUTPUT"
+          echo "branch=${upstream_branch}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout fork
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          fetch-depth: 0
+          ref: ${{ env.FORK_BRANCH }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      - name: Import GPG key
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
+        with:
+          git_user_signingkey: true
+          git_commit_gpgsign: true
+          gpg_private_key: ${{ secrets.RELEASE_GPG_KEY }}
+
+      - name: Add upstream remote and fetch
+        env:
+          UPSTREAM_REPO: ${{ steps.upstream.outputs.repo }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
+        run: |
+          set -euo pipefail
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
           git fetch upstream "${UPSTREAM_BRANCH}"
 
       - name: Detect upstream delta
         id: detect
+        env:
+          UPSTREAM_REPO: ${{ steps.upstream.outputs.repo }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
         run: |
           set -euo pipefail
           behind=$(git rev-list --count HEAD.."upstream/${UPSTREAM_BRANCH}")
@@ -50,6 +84,7 @@ jobs:
         id: prepare
         env:
           UPSTREAM_SHA: ${{ steps.detect.outputs.upstream_sha }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
         run: |
           set -euo pipefail
           short=$(printf '%s' "${UPSTREAM_SHA}" | cut -c1-7)
@@ -57,13 +92,17 @@ jobs:
           echo "branch=${branch}" >> "$GITHUB_OUTPUT"
           echo "short=${short}" >> "$GITHUB_OUTPUT"
 
-          git checkout -B "${branch}"
+          git checkout -B "${branch}" "origin/${FORK_BRANCH}"
           if ! git merge --no-ff --no-edit "upstream/${UPSTREAM_BRANCH}"; then
-            echo "conflicts=true" >> "$GITHUB_OUTPUT"
-            git add -A
-            git commit -m "chore: upstream sync with conflicts (requires manual resolution)"
-          else
-            echo "conflicts=false" >> "$GITHUB_OUTPUT"
+            conflicts=$(git diff --name-only --diff-filter=U)
+            if [ -n "${conflicts}" ]; then
+              echo "::error::Upstream merge has conflicts; resolve them manually before syncing."
+              printf '%s\n' "${conflicts}"
+            else
+              echo "::error::Upstream merge failed without conflicts. Check the git output above (for example signing)."
+            fi
+            git merge --abort || true
+            exit 1
           fi
 
       - name: Push sync branch
@@ -80,11 +119,12 @@ jobs:
           BRANCH: ${{ steps.prepare.outputs.branch }}
           SHORT: ${{ steps.prepare.outputs.short }}
           BEHIND: ${{ steps.detect.outputs.behind }}
-          CONFLICTS: ${{ steps.prepare.outputs.conflicts }}
-          GH_TOKEN: ${{ secrets.FINN_DEVOPS_PERSONAL_ACCESS_TOKEN }}
+          UPSTREAM_REPO: ${{ steps.upstream.outputs.repo }}
+          UPSTREAM_BRANCH: ${{ steps.upstream.outputs.branch }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
-          title="chore: sync upstream bulldozer ${SHORT}"
+          title="chore: sync upstream ${GITHUB_REPOSITORY#*/} ${SHORT}"
           body_file=$(mktemp)
           {
             echo "## Checklist"
@@ -93,20 +133,16 @@ jobs:
             echo ""
             echo "## Description"
             echo ""
-            echo "Daily scheduled merge from \`${UPSTREAM_REPO}/${UPSTREAM_BRANCH}\`."
+            echo "Merge from \`${UPSTREAM_REPO}/${UPSTREAM_BRANCH}\` (trigger: ${GITHUB_EVENT_NAME})."
             echo ""
             echo "- Upstream HEAD: \`${SHORT}\`"
             echo "- Commits behind before merge: \`${BEHIND}\`"
-            if [ "${CONFLICTS}" = "true" ]; then
-              echo "- :warning: Merge had conflicts — conflict markers are committed; resolve manually before merging."
-            else
-              echo "- Clean merge (no conflicts)."
-            fi
+            echo "- Clean merge (no conflicts)."
           } > "${body_file}"
 
           pr_number=$(gh pr list --state open --head "${BRANCH}" --json number --jq '.[0].number // empty')
           if [ -n "${pr_number}" ]; then
             gh pr edit "${pr_number}" --title "${title}" --body-file "${body_file}"
           else
-            gh pr create --title "${title}" --body-file "${body_file}" --head "${BRANCH}"
+            gh pr create --title "${title}" --body-file "${body_file}" --base "${FORK_BRANCH}" --head "${BRANCH}"
           fi
